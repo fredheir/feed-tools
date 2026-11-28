@@ -81,23 +81,30 @@ describe("feed-tools MCP server", () => {
     ["string", "not-an-object"],
     ["number", 42],
     ["boolean", true],
-  ])("rejects %s tool arguments before invoking the handler", (_kind, argumentsValue) => {
-    const workdir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "feed-mcp-invalid-args-"),
-    );
-    const response = dispatchMcpToolCall("feed_config_write", argumentsValue, {
-      FEED_TOOLS_WORKDIR: workdir,
-      FEED_TOOLS_CONFIG: "",
-    });
-    expect(response).toMatchObject({
-      error: {
-        code: -32602,
-        message: "tools/call arguments must be an object",
-      },
-    });
-    expect(response).not.toHaveProperty("result");
-    expect(fs.existsSync(path.join(workdir, "config.json"))).toBe(false);
-  });
+  ])(
+    "rejects %s tool arguments before invoking the handler",
+    (_kind, argumentsValue) => {
+      const workdir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "feed-mcp-invalid-args-"),
+      );
+      const response = dispatchMcpToolCall(
+        "feed_config_write",
+        argumentsValue,
+        {
+          FEED_TOOLS_WORKDIR: workdir,
+          FEED_TOOLS_CONFIG: "",
+        },
+      );
+      expect(response).toMatchObject({
+        error: {
+          code: -32602,
+          message: "tools/call arguments must be an object",
+        },
+      });
+      expect(response).not.toHaveProperty("result");
+      expect(fs.existsSync(path.join(workdir, "config.json"))).toBe(false);
+    },
+  );
 
   test("parses framed MCP messages by byte length", () => {
     const payload = JSON.stringify({

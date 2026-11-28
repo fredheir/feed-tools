@@ -11,7 +11,7 @@ const TS_FILES = [
 
 export default [
   {
-    ignores: ["node_modules/**", "dist/**", ".local/**"],
+    ignores: ["dist/**", ".local/**"],
   },
   {
     ...js.configs.recommended,
@@ -21,7 +21,6 @@ export default [
       sourceType: "module",
       globals: { ...globals.node },
     },
-    rules: { "no-console": "off" },
   },
   ...tseslint.configs.recommended.map((config) => ({
     ...config,
@@ -34,12 +33,9 @@ export default [
   {
     files: TS_FILES,
     rules: {
-      "no-console": "off",
-      "@typescript-eslint/no-confusing-void-expression": "off",
-      "@typescript-eslint/require-await": "off",
       "@typescript-eslint/no-unused-vars": [
         "error",
-        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+        { argsIgnorePattern: "^_", ignoreRestSiblings: true },
       ],
     },
   },

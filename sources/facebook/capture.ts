@@ -143,8 +143,10 @@ function parsePostBlock(
     }
     if (isFacebookStopHeading(line)) break;
 
-    while (stack.length > 0 && line.indent <= stack[stack.length - 1].indent) {
+    let parent = stack.at(-1);
+    while (parent && line.indent <= parent.indent) {
       stack.pop();
+      parent = stack.at(-1);
     }
     const buttonAncestor = [...stack]
       .reverse()
@@ -350,8 +352,9 @@ function enrichFacebookItem(
     }
   }
 
+  const { _author_image_ref, _link_refs, _media_refs, ...normalized } = item;
   return {
-    ...item,
+    ...normalized,
     source_item_id: sourceItemId,
     url: permalinkUrl,
     author: {
@@ -362,9 +365,6 @@ function enrichFacebookItem(
     },
     embedded_links: embeddedLinks,
     media,
-    _author_image_ref: undefined,
-    _link_refs: undefined,
-    _media_refs: undefined,
   };
 }
 

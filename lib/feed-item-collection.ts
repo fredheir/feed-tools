@@ -21,7 +21,7 @@ function collectUniqueItems<T extends { index?: number | null }>(
     if (!item || !shouldInclude(item)) continue;
     const key = getPreferredItemKey(item, {
       source: sourceName,
-      index: item.index,
+      index: item.index ?? null,
     });
     if (!key || seen.has(key)) continue;
     seen.add(key);

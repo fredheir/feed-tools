@@ -147,7 +147,7 @@ export function parseCaptureCliArgs(
     sourceNames,
     limit,
     assetsDir,
-    saveDir,
+    ...(saveDir !== undefined && { saveDir }),
     browserOptions,
   };
 }

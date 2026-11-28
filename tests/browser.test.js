@@ -100,58 +100,57 @@ describe("buildAgentBrowserArgs", () => {
     ]);
   });
 
-  test.each([
-    "Chrome/156.0.8078.4",
-    "unknown",
-    "Chrome/156.0.8078.73",
-  ])("checks and pins the auto-connected browser for the session (%s)", (version) => {
-    const endpoint = "ws://127.0.0.1:49222/devtools/browser/fixture";
-    const calls = [];
-    const exec = vi
-      .spyOn(childProcess, "execFileSync")
-      .mockImplementation((command, args) => {
-        if (command === process.execPath) {
-          calls.push("version");
-          return JSON.stringify({
-            Browser: version,
-            webSocketDebuggerUrl: endpoint,
-          });
-        }
-        calls.push(args);
-        if (args.includes("cdp-url")) return endpoint;
-        return "https://existing.example.test/";
-      });
-    syncBuiltinESMExports();
-    try {
-      const session = createBrowserSession();
-      if (version === "Chrome/156.0.8078.73") {
-        session.openNewTab("https://new.example.test/");
-        session.snapshotText();
-        session.getHtml("@e1");
-        expect(calls).toEqual([
-          ["--auto-connect", "get", "url"],
-          ["--auto-connect", "get", "cdp-url"],
-          "version",
-          ["--cdp", endpoint, "tab", "new", "https://new.example.test/"],
-          "version",
-          ["--cdp", endpoint, "snapshot", "-c"],
-          "version",
-          ["--cdp", endpoint, "get", "html", "@e1"],
-        ]);
-      } else {
-        expect(() => session.openNewTab("https://new.example.test/")).toThrow(
-          /Update Chrome/,
-        );
-        expect(
-          calls.filter((args) => Array.isArray(args) && args.includes("new")),
-        ).toEqual([]);
-      }
-      expect(calls).toContain("version");
-    } finally {
-      exec.mockRestore();
+  test.each(["Chrome/156.0.8078.4", "unknown", "Chrome/156.0.8078.73"])(
+    "checks and pins the auto-connected browser for the session (%s)",
+    (version) => {
+      const endpoint = "ws://127.0.0.1:49222/devtools/browser/fixture";
+      const calls = [];
+      const exec = vi
+        .spyOn(childProcess, "execFileSync")
+        .mockImplementation((command, args) => {
+          if (command === process.execPath) {
+            calls.push("version");
+            return JSON.stringify({
+              Browser: version,
+              webSocketDebuggerUrl: endpoint,
+            });
+          }
+          calls.push(args);
+          if (args.includes("cdp-url")) return endpoint;
+          return "https://existing.example.test/";
+        });
       syncBuiltinESMExports();
-    }
-  });
+      try {
+        const session = createBrowserSession();
+        if (version === "Chrome/156.0.8078.73") {
+          session.openNewTab("https://new.example.test/");
+          session.snapshotText();
+          session.getHtml("@e1");
+          expect(calls).toEqual([
+            ["--auto-connect", "get", "url"],
+            ["--auto-connect", "get", "cdp-url"],
+            "version",
+            ["--cdp", endpoint, "tab", "new", "https://new.example.test/"],
+            "version",
+            ["--cdp", endpoint, "snapshot", "-c"],
+            "version",
+            ["--cdp", endpoint, "get", "html", "@e1"],
+          ]);
+        } else {
+          expect(() => session.openNewTab("https://new.example.test/")).toThrow(
+            /Update Chrome/,
+          );
+          expect(
+            calls.filter((args) => Array.isArray(args) && args.includes("new")),
+          ).toEqual([]);
+        }
+        expect(calls).toContain("version");
+      } finally {
+        exec.mockRestore();
+        syncBuiltinESMExports();
+      }
+    },
+  );
 
   test("treats cdp as mutually exclusive with headed and auto-connect", () => {
     const args = buildAgentBrowserArgs(
@@ -290,14 +289,13 @@ describe("buildAgentBrowserArgs", () => {
     );
   });
 
-  test.each([
-    "http",
-    "ws",
-  ])("reads CDP browser version through %s", async (protocol) => {
-    const server = spawn(process.execPath, [
-      "--input-type=module",
-      "-e",
-      `
+  test.each(["http", "ws"])(
+    "reads CDP browser version through %s",
+    async (protocol) => {
+      const server = spawn(process.execPath, [
+        "--input-type=module",
+        "-e",
+        `
 import http from "node:http";
 import { createHash } from "node:crypto";
 const server = http.createServer((_request, response) => {
@@ -326,37 +324,38 @@ server.listen(0, "127.0.0.1", () => {
 });
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `,
-    ]);
-    const port = await new Promise((resolve, reject) => {
-      let payload = "";
-      let stderr = "";
-      server.stdout.on("data", (chunk) => {
-        payload += String(chunk);
-        const line = payload.split("\n")[0]?.trim();
-        if (line) resolve(line);
+      ]);
+      const port = await new Promise((resolve, reject) => {
+        let payload = "";
+        let stderr = "";
+        server.stdout.on("data", (chunk) => {
+          payload += String(chunk);
+          const line = payload.split("\n")[0]?.trim();
+          if (line) resolve(line);
+        });
+        server.stderr.on("data", (chunk) => {
+          stderr += String(chunk);
+        });
+        server.once("error", reject);
+        server.once("exit", (code) => {
+          if (code)
+            reject(new Error(`probe server exited with ${code}: ${stderr}`));
+        });
       });
-      server.stderr.on("data", (chunk) => {
-        stderr += String(chunk);
-      });
-      server.once("error", reject);
-      server.once("exit", (code) => {
-        if (code)
-          reject(new Error(`probe server exited with ${code}: ${stderr}`));
-      });
-    });
-    try {
-      const endpoint = `${protocol}://127.0.0.1:${port}/${protocol === "http" ? "json/version" : "devtools/browser"}`;
-      const payload = readCdpVersionPayload(endpoint);
-      expect(JSON.parse(payload)).toMatchObject({
-        webSocketDebuggerUrl:
-          protocol === "http" ? "ws://127.0.0.1/devtools/browser" : endpoint,
-      });
-      if (protocol === "ws")
-        expect(JSON.parse(payload).Browser).toBe("Chrome/156.0.8078.73");
-    } finally {
-      server.kill("SIGTERM");
-    }
-  });
+      try {
+        const endpoint = `${protocol}://127.0.0.1:${port}/${protocol === "http" ? "json/version" : "devtools/browser"}`;
+        const payload = readCdpVersionPayload(endpoint);
+        expect(JSON.parse(payload)).toMatchObject({
+          webSocketDebuggerUrl:
+            protocol === "http" ? "ws://127.0.0.1/devtools/browser" : endpoint,
+        });
+        if (protocol === "ws")
+          expect(JSON.parse(payload).Browser).toBe("Chrome/156.0.8078.73");
+      } finally {
+        server.kill("SIGTERM");
+      }
+    },
+  );
 
   test("keeps probing when one loopback host returns non-CDP content", async () => {
     const server = spawn(process.execPath, [
@@ -496,57 +495,56 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
     }
   });
 
-  test.each([
-    "true",
-    "false",
-  ])("refuses unowned Chrome startup before invoking a binary (CI=%s)", (ci) => {
-    const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-sandbox-"));
-    const chromeBin = path.join(workdir, "chrome");
-    const argsPath = path.join(workdir, "args");
-    fs.writeFileSync(
-      chromeBin,
-      `#!/bin/sh
+  test.each(["true", "false"])(
+    "refuses unowned Chrome startup before invoking a binary (CI=%s)",
+    (ci) => {
+      const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-sandbox-"));
+      const chromeBin = path.join(workdir, "chrome");
+      const argsPath = path.join(workdir, "args");
+      fs.writeFileSync(
+        chromeBin,
+        `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "Google Chrome 156.0.8078.73"; exit 0; fi
 printf '%s\\n' "$@" > '${argsPath}'
 exit 42
 `,
-      { mode: 0o755 },
-    );
-    try {
-      const result = spawnSync(
-        process.execPath,
-        [
-          "--input-type=module",
-          "-e",
-          `
+        { mode: 0o755 },
+      );
+      try {
+        const result = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `
 import { createBrowserSession } from "./lib/browser.ts";
 createBrowserSession({ autoConnect: false, executablePath: ${JSON.stringify(chromeBin)}, session: ${JSON.stringify(`sandbox-proof-${process.pid}-${ci}`)} }).openNewTab("https://example.test/");
 `,
-        ],
-        {
-          cwd: repoRoot,
-          encoding: "utf8",
-          timeout: 10000,
-          env: { ...process.env, CI: ci },
-        },
-      );
-      expect(result.status, result.stderr).toBe(1);
-      expect(result.stderr).toContain("Start Chrome with feed_browser_start");
-      expect(fs.existsSync(argsPath)).toBe(false);
-    } finally {
-      fs.rmSync(workdir, { recursive: true, force: true });
-    }
-  });
+          ],
+          {
+            cwd: repoRoot,
+            encoding: "utf8",
+            timeout: 10000,
+            env: { ...process.env, CI: ci },
+          },
+        );
+        expect(result.status, result.stderr).toBe(1);
+        expect(result.stderr).toContain("Start Chrome with feed_browser_start");
+        expect(fs.existsSync(argsPath)).toBe(false);
+      } finally {
+        fs.rmSync(workdir, { recursive: true, force: true });
+      }
+    },
+  );
 
-  test.each([
-    "--no-sandbox",
-    "--disable-setuid-sandbox",
-    "--single-process",
-  ])("rejects a flag-like startup URL before probing or launching (%s)", async (url) => {
-    await expect(
-      startBrowser({ chromeBin: process.execPath, urls: [url] }),
-    ).rejects.toThrow(/Browser URLs must not be command-line options/);
-  });
+  test.each(["--no-sandbox", "--disable-setuid-sandbox", "--single-process"])(
+    "rejects a flag-like startup URL before probing or launching (%s)",
+    async (url) => {
+      await expect(
+        startBrowser({ chromeBin: process.execPath, urls: [url] }),
+      ).rejects.toThrow(/Browser URLs must not be command-line options/);
+    },
+  );
 
   test("fails fast when Chrome exits before CDP is ready", async () => {
     const chromeBin = path.join(
@@ -589,7 +587,7 @@ createBrowserSession({ autoConnect: false, executablePath: ${JSON.stringify(chro
     fs.writeFileSync(
       chromeBin,
       `#!/bin/sh
-if [ \"$1\" = \"--version\" ]; then echo \"Google Chrome 156.0.8078.73\"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "Google Chrome 156.0.8078.73"; exit 0; fi
 printf '%s\\n' "$@" > '${argsPath}'
 port=""
 for arg in "$@"; do

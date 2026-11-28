@@ -5,6 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import packageManifest from "../package.json" with { type: "json" };
 import { assertChromeBinaryVersion } from "../lib/chrome-runtime.ts";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
@@ -109,10 +110,10 @@ function ensurePnpm() {
   if (pnpm) return pnpm;
   fs.mkdirSync(localBin, { recursive: true });
   if (commandExists("npm")) {
-    run("npm", ["install", "-g", "--prefix", localPrefix, "pnpm"]);
+    run("npm", ["install", "-g", "--prefix", localPrefix, packageManifest.packageManager]);
   } else if (commandExists("corepack")) {
     run("corepack", ["enable", "--install-directory", localBin]);
-    run("corepack", ["prepare", "pnpm@10.14.0", "--activate"]);
+    run("corepack", ["prepare", packageManifest.packageManager, "--activate"]);
   } else {
     throw new Error("pnpm setup requires npm or corepack on PATH");
   }

@@ -23,8 +23,8 @@ export function isInstagramProfileUrl(url: string | null | undefined): boolean {
   const parsed = new URL(url, "https://www.instagram.com");
   if (parsed.hostname && !/instagram\.com$/i.test(parsed.hostname))
     return false;
-  const match = parsed.pathname.match(/^\/([^/?#]+)\/?$/);
-  if (!match) return false;
+  const handle = parsed.pathname.match(/^\/([^/?#]+)\/?$/)?.[1];
+  if (!handle) return false;
   return ![
     "",
     "accounts",
@@ -37,7 +37,7 @@ export function isInstagramProfileUrl(url: string | null | undefined): boolean {
     "reels",
     "stories",
     "web",
-  ].includes(match[1].toLowerCase());
+  ].includes(handle.toLowerCase());
 }
 
 export function isInstagramItemWorthKeeping(

@@ -21,13 +21,13 @@ import {
 import type { FeedSourceName } from "./types.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-export const CHROME_PROFILE = path.join(REPO_ROOT, "chrome-profile");
+const CHROME_PROFILE = path.join(REPO_ROOT, "chrome-profile");
 const CHROME_LOG = path.join(REPO_ROOT, "chrome.log");
 export const DEFAULT_CDP_PORT = "9222";
 export const DEFAULT_INTERVAL_MS = 30_000;
 export const DEFAULT_TIMEOUT_MS = 20 * 60_000;
 
-export interface SigninStatusResult {
+interface SigninStatusResult {
   profileDir: string;
   cookieStoresFound: number;
   status: Partial<Record<FeedSourceName, boolean>>;

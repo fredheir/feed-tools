@@ -38,6 +38,7 @@ function parseClassifyCliArgs(
 
   for (let index = 2; index < argv.length; index += 1) {
     const arg = argv[index];
+    if (arg === undefined) break;
     if (!arg.startsWith("--") && inputPath === getDefaultDocumentPath()) {
       inputPath = arg;
       continue;
@@ -67,7 +68,7 @@ function parseClassifyCliArgs(
   };
 }
 
-if (HELP_FLAGS.has(process.argv[2])) {
+if (HELP_FLAGS.has(process.argv[2] ?? "")) {
   console.log(
     "Usage: feed-classify [input-json] [--save-dir DIR] --category Label:rows [--category Label:rows]...",
   );

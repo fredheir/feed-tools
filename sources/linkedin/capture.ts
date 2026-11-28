@@ -36,11 +36,11 @@ function extractLinkedInSourceItemId(
     const feedMatch = parsed.pathname.match(
       /\/feed\/update\/(urn:li:[^/]+)\/?/,
     );
-    if (feedMatch) return feedMatch[1];
+    if (feedMatch?.[1]) return feedMatch[1];
     const pulseMatch = parsed.pathname.match(/\/pulse\/([^/?#]+)/);
-    if (pulseMatch) return `pulse:${pulseMatch[1]}`;
+    if (pulseMatch?.[1]) return `pulse:${pulseMatch[1]}`;
     const postsMatch = parsed.pathname.match(/\/posts\/([^/?#]+)/);
-    if (postsMatch) return `posts:${postsMatch[1]}`;
+    if (postsMatch?.[1]) return `posts:${postsMatch[1]}`;
     return null;
   } catch {
     return null;

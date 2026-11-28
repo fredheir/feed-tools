@@ -133,12 +133,13 @@ function parseSnapshotLine(rawLine: string): FacebookSnapshotLine | null {
   const level =
     Number.parseInt(raw.match(/level=(\d+)/)?.[1] || "", 10) || null;
   const typed = raw.match(/^- ([a-z]+)\s+"([^"]*)"/i);
-  if (typed) {
+  const [, typedRole, typedLabel] = typed ?? [];
+  if (typedRole !== undefined && typedLabel !== undefined) {
     return {
       indent,
       raw,
-      type: typed[1].toLowerCase(),
-      label: typed[2],
+      type: typedRole.toLowerCase(),
+      label: typedLabel,
       ref,
       level,
     };
@@ -147,7 +148,7 @@ function parseSnapshotLine(rawLine: string): FacebookSnapshotLine | null {
   return {
     indent,
     raw,
-    type: plain ? plain[1].toLowerCase() : "unknown",
+    type: plain?.[1]?.toLowerCase() ?? "unknown",
     label: null,
     ref,
     level,
@@ -222,10 +223,10 @@ function cleanAuthorHeading(label: string | null | undefined): {
   ];
 
   for (const activity of activityPatterns) {
-    const match = text.match(activity.pattern);
-    if (!match) continue;
+    const author = text.match(activity.pattern)?.[1];
+    if (author === undefined) continue;
     return {
-      author: match[1].trim(),
+      author: author.trim(),
       impliedText: activity.impliedText,
     };
   }
@@ -236,14 +237,15 @@ function extractCardFromLabel(
   label: string | null | undefined,
 ): FeedCard | null {
   const match = String(label || "").match(/^([a-z0-9.-]+\.[a-z]{2,})\s+(.+)$/i);
-  if (!match) return null;
+  const [, domain, title] = match ?? [];
+  if (domain === undefined || title === undefined) return null;
   return {
     kind: "external_card",
     href: null,
-    domain: match[1].replace(/^www\./, ""),
-    title: match[2].trim(),
+    domain: domain.replace(/^www\./, ""),
+    title: title.trim(),
     description: null,
-    text: label,
+    text: label ?? null,
     image_url: null,
   };
 }

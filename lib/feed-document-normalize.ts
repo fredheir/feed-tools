@@ -28,7 +28,7 @@ function resolveContentText(
   return typeof topLevelText === "string" ? topLevelText : undefined;
 }
 
-export function normalizeBoundaryItem(
+function normalizeBoundaryItem(
   item: unknown,
   fallback: { source: string; index: number },
   options: NormalizeBoundaryItemOptions = {},
@@ -114,6 +114,8 @@ export function normalizePersistedDocument(
         : 1,
     capturedAt:
       typeof candidate.captured_at === "string" ? candidate.captured_at : null,
-    includeCaptureMetadata: options.includeCaptureMetadata,
+    ...(options.includeCaptureMetadata !== undefined && {
+      includeCaptureMetadata: options.includeCaptureMetadata,
+    }),
   });
 }

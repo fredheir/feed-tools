@@ -83,7 +83,7 @@ function resolveThreadChild(
   const source = item.source || document.source || "unknown";
   const key = `${source}:${Number(thread.child_candidate_index)}`;
   const candidates = bySourceAndIndex.get(key) || [];
-  return candidates.length === 1 ? candidates[0] : null;
+  return candidates.length === 1 ? (candidates[0] ?? null) : null;
 }
 
 function buildThreadLinks(document: FeedDocument): Map<string, string> {

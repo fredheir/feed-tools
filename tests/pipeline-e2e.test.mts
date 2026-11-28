@@ -100,7 +100,7 @@ describe("pipeline e2e", () => {
     };
 
     expect(merged.items).toHaveLength(1);
-    expect(merged.items[0].id).toBe("x:123456789");
+    expect(merged.items[0]?.id).toBe("x:123456789");
     expect(fs.existsSync(path.join(saveDir, "feed.sqlite"))).toBe(true);
 
     const firstCurate = spawnCli(

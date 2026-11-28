@@ -14,7 +14,7 @@ const WORKSPACE_CHROME_BIN = path.join(
   "google-chrome",
 );
 
-export const MINIMUM_CHROME_VERSION = "156.0.8078.73";
+const MINIMUM_CHROME_VERSION = "156.0.8078.73";
 
 export function assertSupportedChromeVersion(banner: string): void {
   const version = banner.match(
@@ -23,9 +23,10 @@ export function assertSupportedChromeVersion(banner: string): void {
   const parts = version?.split(".").map(Number);
   const minimum = MINIMUM_CHROME_VERSION.split(".").map(Number);
   if (parts) {
-    for (let index = 0; index < minimum.length; index += 1) {
-      if (parts[index] > minimum[index]) return;
-      if (parts[index] < minimum[index]) break;
+    for (const [index, minimumPart] of minimum.entries()) {
+      const part = parts[index];
+      if (part === undefined || part < minimumPart) break;
+      if (part > minimumPart) return;
       if (index === minimum.length - 1) return;
     }
   }
