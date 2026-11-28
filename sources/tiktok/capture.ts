@@ -405,9 +405,4 @@ const source = {
 } satisfies CaptureAdapter;
 const prepareFeed = prepareTikTokFeed;
 
-export {
-  buildTikTokItemsFromUniversalData,
-  buildTikTokItemsFromDom,
-  source,
-  prepareFeed,
-};
+export { buildTikTokItemsFromUniversalData, source, prepareFeed };

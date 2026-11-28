@@ -8,7 +8,6 @@ import type {
   FeedMedia,
   FeedThread,
 } from "./types.ts";
-export type { FeedDocument, FeedItem } from "./types.ts";
 
 type LooseFeedItem = Partial<FeedItem> & {
   text?: string | null;

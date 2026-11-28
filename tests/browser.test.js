@@ -587,7 +587,7 @@ createBrowserSession({ autoConnect: false, executablePath: ${JSON.stringify(chro
     fs.writeFileSync(
       chromeBin,
       `#!/bin/sh
-if [ \"$1\" = \"--version\" ]; then echo \"Google Chrome 156.0.8078.73\"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "Google Chrome 156.0.8078.73"; exit 0; fi
 printf '%s\\n' "$@" > '${argsPath}'
 port=""
 for arg in "$@"; do

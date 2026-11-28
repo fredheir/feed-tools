@@ -471,9 +471,4 @@ function createBrowserSession(
   };
 }
 
-export {
-  createBrowserSession,
-  canonicalBrowserUrl,
-  toBrowserTarget,
-  translateMountedPath,
-};
+export { createBrowserSession, toBrowserTarget, translateMountedPath };

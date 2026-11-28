@@ -38,14 +38,14 @@ export interface ConfigResult {
   path?: string;
 }
 
-export interface SandboxSignal {
+interface SandboxSignal {
   name: string;
   detail: string;
 }
 
-export type RecommendedBrowserConfig = Record<string, never> | { cdp: string };
+type RecommendedBrowserConfig = Record<string, never> | { cdp: string };
 
-export interface DoctorOptions {
+interface DoctorOptions {
   cdpPorts?: number[] | undefined;
   configure?: boolean;
   forceConfig?: boolean;

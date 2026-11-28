@@ -28,7 +28,7 @@ function resolveContentText(
   return typeof topLevelText === "string" ? topLevelText : undefined;
 }
 
-export function normalizeBoundaryItem(
+function normalizeBoundaryItem(
   item: unknown,
   fallback: { source: string; index: number },
   options: NormalizeBoundaryItemOptions = {},

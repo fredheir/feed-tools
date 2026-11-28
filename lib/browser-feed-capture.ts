@@ -76,4 +76,3 @@ async function captureBrowserFeed({
 }
 
 export { captureBrowserFeed };
-export type { BrowserFeedCaptureContext, BrowserFeedCaptureOptions };

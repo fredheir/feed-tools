@@ -478,7 +478,7 @@ function contentLengthFromHeader(header: string): number | null {
   return Number.isInteger(length) && length >= 0 ? length : null;
 }
 
-export function dispatchJson(payload: string): void {
+function dispatchJson(payload: string): void {
   try {
     void handleMessage(JSON.parse(payload) as JsonRpcMessage);
   } catch (error) {

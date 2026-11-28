@@ -17,7 +17,7 @@ export interface SourceSigninTarget {
   authCookies: Array<{ domains: string[]; names: string[] }>;
 }
 
-export interface SourceAccessPolicy {
+interface SourceAccessPolicy {
   urlPrefixes: string[];
   blockedUrlPatterns: string[];
   blockedTextPatterns: string[];

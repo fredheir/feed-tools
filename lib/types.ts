@@ -3,8 +3,8 @@ import type { FeedSourceName as SourceName } from "./source-metadata.ts";
 export type FeedSourceName = SourceName;
 
 export type FeedStatValue = string | number | null;
-export type FeedMediaKind = "image" | "video";
-export type FeedCardKind =
+type FeedMediaKind = "image" | "video";
+type FeedCardKind =
   | "entity"
   | "external_card"
   | "link"
@@ -12,14 +12,14 @@ export type FeedCardKind =
   | "short"
   | "video";
 
-export interface FeedAuthor {
+interface FeedAuthor {
   handle: string | null;
   display_name: string | null;
   profile_image_url: string | null;
   profile_image_local: string | null;
 }
 
-export interface FeedContent {
+interface FeedContent {
   text: string;
 }
 
@@ -120,7 +120,7 @@ export interface SourceCaptureConfig {
   browser: FeedBrowserConfig;
 }
 
-export interface RawSourceCaptureConfig {
+interface RawSourceCaptureConfig {
   default_limit?: number;
   assets_dir?: string;
   save_dir?: string;
@@ -178,7 +178,7 @@ export interface FeedConfig {
   };
 }
 
-export interface RawUserPreferences {
+interface RawUserPreferences {
   sources?: RawSourcePreference[];
   render?: RenderPreferences;
   curation?: CurationPreferences;
@@ -207,7 +207,7 @@ export interface NormalizedBrowserOptions {
   args: string[];
 }
 
-export interface AllocationEntry {
+interface AllocationEntry {
   category: string;
   updated_at?: string;
 }
@@ -229,7 +229,7 @@ export interface FeedTab {
   summary?: string;
 }
 
-export interface RawFeedTabGroup {
+interface RawFeedTabGroup {
   label?: string;
   item_ids?: string[];
 }

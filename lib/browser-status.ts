@@ -4,7 +4,7 @@ import {
   readCdpVersionPayload,
 } from "./browser.ts";
 
-export interface BrowserStatusResult {
+interface BrowserStatusResult {
   ok: boolean;
   cdp: string;
   versionUrl: string | null;

@@ -66,7 +66,7 @@ export function defaultConfigTemplatePath(
   );
 }
 
-export interface ConfigWriteOptions {
+interface ConfigWriteOptions {
   targetPath: string;
   templatePath: string;
   overwrite?: boolean;

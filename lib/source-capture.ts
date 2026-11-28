@@ -320,7 +320,6 @@ export {
   assertAuthenticatedCapture,
   assertFeedPageAccessible,
   assertFeedUrlAccessible,
-  assertNonEmptyCapture,
   normalizeDocument,
   persistCapturedDocument,
   runSourceCapture,

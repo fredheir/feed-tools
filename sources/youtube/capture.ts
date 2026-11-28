@@ -490,7 +490,6 @@ const prepareFeed = prepareYouTubeFeed;
 
 export {
   buildExtractionScript,
-  captureDocument,
   extractYouTubeVideoId,
   assertYouTubeCaptureReady,
   normalizeYouTubeCardsToItems,

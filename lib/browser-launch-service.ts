@@ -18,7 +18,7 @@ const DEFAULT_CHROME_LOG = path.join(WORKDIR, "chrome.log");
 const DEFAULT_CDP_PORT = 9223;
 const CDP_PROBE_TIMEOUT_MS = 20_000;
 
-export interface BrowserStartOptions {
+interface BrowserStartOptions {
   cdp?: string;
   cdpPort?: number | undefined;
   profileDir?: string;
@@ -28,7 +28,7 @@ export interface BrowserStartOptions {
   logPath?: string;
 }
 
-export interface BrowserStartResult {
+interface BrowserStartResult {
   ok: boolean;
   cdp: string;
   profileDir: string;
