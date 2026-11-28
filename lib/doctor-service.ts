@@ -46,7 +46,7 @@ export interface SandboxSignal {
 export type RecommendedBrowserConfig = Record<string, never> | { cdp: string };
 
 export interface DoctorOptions {
-  cdpPorts?: number[];
+  cdpPorts?: number[] | undefined;
   configure?: boolean;
   forceConfig?: boolean;
   configPath?: string;
@@ -118,9 +118,10 @@ function checkCdpPort(port: number): CheckResult {
     name: `cdp:${port}`,
     ok: false,
     detail: status.detail,
-    recommendation: status.detail.includes("webSocketDebuggerUrl")
-      ? "Do not use this port for CDP capture; try agent-browser or launch dedicated Chrome with --remote-debugging-port."
-      : undefined,
+    ...(status.detail.includes("webSocketDebuggerUrl") && {
+      recommendation:
+        "Do not use this port for CDP capture; try agent-browser or launch dedicated Chrome with --remote-debugging-port.",
+    }),
   };
 }
 

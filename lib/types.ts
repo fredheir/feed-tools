@@ -101,22 +101,22 @@ export interface FeedDocument {
 
 export interface FeedBrowserConfig {
   cdp?: string | null;
-  autoConnect?: boolean;
-  headed?: boolean;
-  args?: string[];
+  autoConnect?: boolean | undefined;
+  headed?: boolean | undefined;
+  args?: string[] | undefined;
   session?: string | null;
   sessionName?: string | null;
-  profile?: string | null;
-  statePath?: string | null;
-  allowFileAccess?: boolean;
+  profile?: string | null | undefined;
+  statePath?: string | null | undefined;
+  allowFileAccess?: boolean | undefined;
   colorScheme?: string | null;
-  executablePath?: string | null;
+  executablePath?: string | null | undefined;
 }
 
 export interface SourceCaptureConfig {
-  default_limit?: number;
-  assets_dir?: string;
-  save_dir?: string;
+  default_limit?: number | undefined;
+  assets_dir?: string | undefined;
+  save_dir?: string | undefined;
   browser: FeedBrowserConfig;
 }
 
@@ -129,9 +129,9 @@ export interface RawSourceCaptureConfig {
 
 export interface SourcePreference {
   name: FeedSourceName;
-  enabled?: boolean;
-  default?: boolean;
-  capture?: SourceCaptureConfig;
+  enabled?: boolean | undefined;
+  default?: boolean | undefined;
+  capture?: SourceCaptureConfig | undefined;
 }
 
 export interface RawSourcePreference {
@@ -142,25 +142,25 @@ export interface RawSourcePreference {
 }
 
 export interface RenderPreferences {
-  show_summary?: boolean;
-  show_tabs?: boolean;
+  show_summary?: boolean | undefined;
+  show_tabs?: boolean | undefined;
 }
 
 export interface CurationPreferences {
-  default_mode?: string;
-  preferred_categories?: string[];
-  allow_multi_tab_views?: boolean;
-  target_items_per_tab?: number;
-  fallback_category?: string;
-  relevance_policy?: string;
+  default_mode?: string | undefined;
+  preferred_categories?: string[] | undefined;
+  allow_multi_tab_views?: boolean | undefined;
+  target_items_per_tab?: number | undefined;
+  fallback_category?: string | undefined;
+  relevance_policy?: string | undefined;
 }
 
 export interface SummaryPreferences {
-  default_style?: string;
-  populate_on_request_only?: boolean;
-  custom_instructions?: string;
-  purpose?: string;
-  prefer_minimal_agent_writing?: boolean;
+  default_style?: string | undefined;
+  populate_on_request_only?: boolean | undefined;
+  custom_instructions?: string | undefined;
+  purpose?: string | undefined;
+  prefer_minimal_agent_writing?: boolean | undefined;
 }
 
 export interface UserPreferences {
@@ -171,10 +171,10 @@ export interface UserPreferences {
 }
 
 export interface FeedConfig {
-  version?: number;
+  version?: number | undefined;
   user_preferences: UserPreferences;
   summary: {
-    notes?: string;
+    notes?: string | undefined;
   };
 }
 

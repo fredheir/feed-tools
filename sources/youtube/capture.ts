@@ -108,7 +108,7 @@ function normalizeYouTubeCardsToItems(
           source: "youtube",
           source_item_id: extractYouTubeVideoId(card.url),
           index: idx + 1,
-          url: card.url,
+          url: card.url ?? null,
           author: {
             handle: cleanText(card.authorName) || null,
             display_name: cleanText(card.authorName) || null,

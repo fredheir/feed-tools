@@ -184,7 +184,7 @@ function normalizeNewItem(
 ): MergeableFeedItem {
   return {
     ...normalizeItemShape(item, {
-      source: item.source || source,
+      source: item.source || source || null,
       index: item.index,
     }),
     first_seen_at: capturedAt,
@@ -200,14 +200,16 @@ function normalizeRetainedItem(
 ): MergeableFeedItem {
   return {
     ...normalizeItemShape(item, {
-      source: item.source || source,
+      source: item.source || source || null,
       index: item.index,
     }),
     first_seen_at: item.first_seen_at || capturedAt,
     last_seen_at: item.last_seen_at || capturedAt,
-    capture_count: Number.isInteger(item.capture_count)
-      ? item.capture_count
-      : 1,
+    capture_count:
+      typeof item.capture_count === "number" &&
+      Number.isInteger(item.capture_count)
+        ? item.capture_count
+        : 1,
   };
 }
 

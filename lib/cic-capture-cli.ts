@@ -87,12 +87,13 @@ function cmdExtract(
     );
     process.exit(1);
   }
+  const { minItems, stableTicks, timeoutMs } = flags;
   const script = flags.downloadFilename
     ? buildDownloadExtractionScript(sourceName, limit, flags.downloadFilename, {
         itemCountExpression: config.itemCountExpression,
-        minItems: flags.minItems,
-        stableTicks: flags.stableTicks,
-        timeoutMs: flags.timeoutMs,
+        ...(minItems !== undefined && { minItems }),
+        ...(stableTicks !== undefined && { stableTicks }),
+        ...(timeoutMs !== undefined && { timeoutMs }),
       })
     : getExtractionScript(sourceName, limit);
   process.stdout.write(script);
@@ -151,11 +152,12 @@ async function cmdIngest(
       )
     : flags.saveDir || "";
 
+  const preNormalize = getSourceManifest(sourceName)?.cic.preNormalize;
   const merged = await ingestDocument(raw, {
     sourceName,
     assetsDir,
     saveDir,
-    preNormalize: getSourceManifest(sourceName)?.cic.preNormalize,
+    ...(preNormalize !== undefined && { preNormalize }),
   });
 
   if (hasNewUnclassifiedItems(merged, saveDir)) {

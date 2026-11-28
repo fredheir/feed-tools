@@ -245,7 +245,7 @@ function extractCardFromLabel(
     domain: domain.replace(/^www\./, ""),
     title: title.trim(),
     description: null,
-    text: label,
+    text: label ?? null,
     image_url: null,
   };
 }

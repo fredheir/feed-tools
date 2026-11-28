@@ -114,6 +114,8 @@ export function normalizePersistedDocument(
         : 1,
     capturedAt:
       typeof candidate.captured_at === "string" ? candidate.captured_at : null,
-    includeCaptureMetadata: options.includeCaptureMetadata,
+    ...(options.includeCaptureMetadata !== undefined && {
+      includeCaptureMetadata: options.includeCaptureMetadata,
+    }),
   });
 }

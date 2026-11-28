@@ -52,7 +52,9 @@ function normalizeInstagramExtractionDocument(payload: unknown): FeedDocument {
         {
           ...item,
           source_item_id:
-            extractInstagramSourceItemId(item.url) || item.source_item_id,
+            extractInstagramSourceItemId(item.url) ||
+            item.source_item_id ||
+            null,
         },
         { source: "instagram", index: index + 1 },
       ),

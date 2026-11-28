@@ -20,11 +20,11 @@ const CDP_PROBE_TIMEOUT_MS = 20_000;
 
 export interface BrowserStartOptions {
   cdp?: string;
-  cdpPort?: number;
+  cdpPort?: number | undefined;
   profileDir?: string;
-  chromeBin?: string;
+  chromeBin?: string | undefined;
   urls?: string[];
-  reuseExisting?: boolean;
+  reuseExisting?: boolean | undefined;
   logPath?: string;
 }
 
@@ -162,7 +162,7 @@ export async function startBrowser(
         chromeBin,
         logPath,
         launched: true,
-        pid: child.pid,
+        ...(child.pid !== undefined && { pid: child.pid }),
         version: status.browser,
         detail: `Chrome launched on CDP port ${cdp}.`,
       };

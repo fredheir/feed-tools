@@ -352,8 +352,9 @@ function enrichFacebookItem(
     }
   }
 
+  const { _author_image_ref, _link_refs, _media_refs, ...normalized } = item;
   return {
-    ...item,
+    ...normalized,
     source_item_id: sourceItemId,
     url: permalinkUrl,
     author: {
@@ -364,9 +365,6 @@ function enrichFacebookItem(
     },
     embedded_links: embeddedLinks,
     media,
-    _author_image_ref: undefined,
-    _link_refs: undefined,
-    _media_refs: undefined,
   };
 }
 

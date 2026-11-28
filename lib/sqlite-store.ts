@@ -64,7 +64,9 @@ function normalizeStoredDocument(
 ): FeedDocument {
   return normalizePersistedDocument(document, {
     context: options.context,
-    fallbackSource: options.fallbackSource,
+    ...(options.fallbackSource !== undefined && {
+      fallbackSource: options.fallbackSource,
+    }),
     includeCaptureMetadata: true,
   });
 }
@@ -393,7 +395,7 @@ function loadItemCategoryMap(
       {
         source: row.source,
         category: row.category,
-        updated_at: row.category_updated_at || undefined,
+        ...(row.category_updated_at && { updated_at: row.category_updated_at }),
       },
     ]),
   );
