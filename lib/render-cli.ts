@@ -80,6 +80,7 @@ let tabbed = false;
 
 for (let index = 2; index < process.argv.length; index += 1) {
   const arg = process.argv[index];
+  if (arg === undefined) break;
   if (!arg.startsWith("--") && inputPath === getDefaultDocumentPath()) {
     inputPath = arg;
     continue;

@@ -138,8 +138,7 @@ function assertStandardizedDocument(
       `Invalid ${sourceName} standardized document: captured_at must be a non-empty string`,
     );
   }
-  for (let index = 0; index < document.items.length; index += 1) {
-    const item = document.items[index];
+  for (const [index, item] of document.items.entries()) {
     if (item.source !== sourceName) {
       throw new Error(
         `Invalid ${sourceName} standardized document: item ${index + 1} source must match source "${sourceName}"`,

@@ -40,25 +40,23 @@ describe("feed-capture", () => {
     expect(result.stderr).toContain("Unsupported source: mastodon");
   });
 
-  test.each([
-    "0",
-    "-1",
-    "1.5",
-    "12foo",
-  ])("rejects invalid positional capture limit %s", (limit) => {
-    const config = parseConfigPayload(
-      JSON.stringify({
-        user_preferences: {
-          sources: [{ name: "x", capture: { browser: {} } }],
-        },
-      }),
-      "/tmp/config.json",
-    );
+  test.each(["0", "-1", "1.5", "12foo"])(
+    "rejects invalid positional capture limit %s",
+    (limit) => {
+      const config = parseConfigPayload(
+        JSON.stringify({
+          user_preferences: {
+            sources: [{ name: "x", capture: { browser: {} } }],
+          },
+        }),
+        "/tmp/config.json",
+      );
 
-    expect(() =>
-      parseCaptureCliArgs(["node", "feed-capture", "x", limit], config),
-    ).toThrow(`Invalid limit: ${limit}`);
-  });
+      expect(() =>
+        parseCaptureCliArgs(["node", "feed-capture", "x", limit], config),
+      ).toThrow(`Invalid limit: ${limit}`);
+    },
+  );
 
   test("uses the default capture limit when config omits it", () => {
     const config = parseConfigPayload(

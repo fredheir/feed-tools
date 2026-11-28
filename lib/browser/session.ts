@@ -190,9 +190,9 @@ function translateMountedPath(
 ): string {
   const mountTarget = mount?.target ?? null;
   const mountSource = mount?.source ?? null;
-  const hostRootMatch = mountSource?.match(/^\[(.+)\]$/);
+  const hostRoot = mountSource?.match(/^\[(.+)\]$/)?.[1];
 
-  if (!mountTarget || !hostRootMatch) {
+  if (!mountTarget || !hostRoot) {
     return resolvedPath;
   }
 
@@ -201,7 +201,7 @@ function translateMountedPath(
     relativePath === "" ||
     (!relativePath.startsWith("..") && !path.isAbsolute(relativePath))
   ) {
-    return path.join(hostRootMatch[1], relativePath);
+    return path.join(hostRoot, relativePath);
   }
 
   return resolvedPath;

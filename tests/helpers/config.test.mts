@@ -188,23 +188,23 @@ describe("config helpers", () => {
     });
   });
 
-  test.each([
-    0,
-    -1,
-    1.5,
-    "12foo",
-  ])("rejects invalid capture default_limit %p", (defaultLimit) => {
-    expect(() =>
-      parseConfigPayload(
-        JSON.stringify({
-          user_preferences: {
-            sources: [{ name: "x", capture: { default_limit: defaultLimit } }],
-          },
-        }),
-        "/tmp/config.json",
-      ),
-    ).toThrow(`Invalid default_limit: ${String(defaultLimit)}`);
-  });
+  test.each([0, -1, 1.5, "12foo"])(
+    "rejects invalid capture default_limit %p",
+    (defaultLimit) => {
+      expect(() =>
+        parseConfigPayload(
+          JSON.stringify({
+            user_preferences: {
+              sources: [
+                { name: "x", capture: { default_limit: defaultLimit } },
+              ],
+            },
+          }),
+          "/tmp/config.json",
+        ),
+      ).toThrow(`Invalid default_limit: ${String(defaultLimit)}`);
+    },
+  );
 
   test("preserves the default capture limit when config omits it", () => {
     const config = parseConfigPayload(

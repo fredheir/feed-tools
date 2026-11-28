@@ -261,13 +261,12 @@ function selectInlineMedia(
 
   const inheritedMediaByIndex: Record<number, FeedMedia[]> = {};
   let inlineMedia = Array.isArray(mediaItems) ? mediaItems : [];
+  const lastInlineMedia = inlineMedia.at(-1);
   if (quoteConsumesMedia) {
     inlineMedia = [];
     inheritedMediaByIndex[quoteCardIndex] = mediaItems;
-  } else if (quoteCardIndex >= 0 && inlineMedia.length > 1) {
-    inheritedMediaByIndex[quoteCardIndex] = [
-      inlineMedia[inlineMedia.length - 1],
-    ];
+  } else if (quoteCardIndex >= 0 && lastInlineMedia && inlineMedia.length > 1) {
+    inheritedMediaByIndex[quoteCardIndex] = [lastInlineMedia];
     inlineMedia = inlineMedia.slice(0, -1);
   }
   return { inlineMedia, inheritedMediaByIndex };

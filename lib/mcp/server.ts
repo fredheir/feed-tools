@@ -472,8 +472,9 @@ function contentLengthFromHeader(header: string): number | null {
     .split(/\r?\n/)
     .find((entry) => /^content-length:/i.test(entry));
   const match = line?.match(/^content-length:\s*(\d+)\s*$/i);
-  if (!match) return null;
-  const length = Number.parseInt(match[1], 10);
+  const digits = match?.[1];
+  if (digits === undefined) return null;
+  const length = Number.parseInt(digits, 10);
   return Number.isInteger(length) && length >= 0 ? length : null;
 }
 

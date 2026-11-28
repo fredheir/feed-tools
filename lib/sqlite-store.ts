@@ -419,7 +419,7 @@ function exportDocumentsFromDb(
     if (selectedSources.length === 0) {
       return {
         schema_version: 1,
-        source: sources.length === 1 ? sources[0] : "combined",
+        source: sources.length === 1 ? (sources[0] ?? "combined") : "combined",
         captured_at: null,
         items: [],
       };
@@ -455,7 +455,8 @@ function exportDocumentsFromDb(
       }),
     );
 
-    if (filteredDocuments.length === 1) return filteredDocuments[0];
+    const [firstDocument] = filteredDocuments;
+    if (filteredDocuments.length === 1 && firstDocument) return firstDocument;
 
     return combineDocuments(filteredDocuments);
   } finally {

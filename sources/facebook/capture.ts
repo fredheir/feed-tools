@@ -143,8 +143,10 @@ function parsePostBlock(
     }
     if (isFacebookStopHeading(line)) break;
 
-    while (stack.length > 0 && line.indent <= stack[stack.length - 1].indent) {
+    let parent = stack.at(-1);
+    while (parent && line.indent <= parent.indent) {
       stack.pop();
+      parent = stack.at(-1);
     }
     const buttonAncestor = [...stack]
       .reverse()
