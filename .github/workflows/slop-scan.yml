@@ -34,7 +34,7 @@ permissions:
   packages: read
 
 env:
-  MARKOLO_SHARED_STANDARDS_REF: 2b77a57790e85905c2460ad27941e26490112d07
+  MARKOLO_SHARED_STANDARDS_REF: 90b25c63413bbf952e94a0efa1f3d215b39f0e09
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

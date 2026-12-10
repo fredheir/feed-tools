@@ -5,3 +5,4 @@ save/
 tests/fixtures/**/*.html
 tests/fixtures/**/*.txt
 var/
+pnpm-lock.yaml
