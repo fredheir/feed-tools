@@ -16,7 +16,7 @@ blockExoticSubdeps: true
 trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 10080
 
-onlyBuiltDependencies:
-  - agent-browser
-  - esbuild
-  - slop-scan
+allowBuilds:
+  agent-browser: true
+  esbuild: true
+  "slop-scan@https://codeload.github.com/modem-dev/slop-scan/tar.gz/4923281d79bd21e9057f98e26cf3618974ff9ba5": true
