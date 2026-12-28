@@ -6,12 +6,11 @@ import childProcess, { spawn, spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { describe, expect, test, vi } from "vitest";
 import {
-  assertCdpEndpoint,
   buildAgentBrowserArgs,
-  getCdpVersionUrl,
-  getCdpVersionUrls,
-  readCdpVersionPayload,
   createBrowserSession,
+  getCdpVersionUrls,
+  probeCdpEndpoint,
+  readCdpVersionPayload,
 } from "../lib/browser.ts";
 import { getBrowserStatus } from "../lib/browser-status.ts";
 import { startBrowser } from "../lib/browser-launch-service.ts";
@@ -152,6 +151,47 @@ describe("buildAgentBrowserArgs", () => {
     },
   );
 
+  test.each(["Chrome/156.0.8078.4", "unknown", "Chrome/156.0.8078.73"])(
+    "probes explicit CDP version once per command and enforces Chrome version (%s)",
+    (version) => {
+      const calls = [];
+      const exec = vi
+        .spyOn(childProcess, "execFileSync")
+        .mockImplementation((command, args) => {
+          if (command === process.execPath) {
+            calls.push("version");
+            return JSON.stringify({
+              Browser: version,
+              webSocketDebuggerUrl:
+                "ws://127.0.0.1:9222/devtools/browser/fixture",
+            });
+          }
+          calls.push(args);
+          return "ok";
+        });
+      syncBuiltinESMExports();
+      try {
+        const session = createBrowserSession({ cdp: "9222" });
+        if (version === "Chrome/156.0.8078.73") {
+          session.snapshotText();
+          session.getHtml("@e1");
+          expect(calls).toEqual([
+            "version",
+            ["--cdp", "9222", "snapshot", "-c"],
+            "version",
+            ["--cdp", "9222", "get", "html", "@e1"],
+          ]);
+        } else {
+          expect(() => session.snapshotText()).toThrow(/Update Chrome/);
+          expect(calls).toEqual(["version"]);
+        }
+      } finally {
+        exec.mockRestore();
+        syncBuiltinESMExports();
+      }
+    },
+  );
+
   test("treats cdp as mutually exclusive with headed and auto-connect", () => {
     const args = buildAgentBrowserArgs(
       {
@@ -275,18 +315,17 @@ describe("buildAgentBrowserArgs", () => {
   });
 
   test("builds CDP probe URLs from port and host forms", () => {
-    expect(getCdpVersionUrl("9222")).toBe("http://127.0.0.1:9222/json/version");
     expect(getCdpVersionUrls("9222")).toEqual([
       "http://127.0.0.1:9222/json/version",
       "http://localhost:9222/json/version",
       "http://[::1]:9222/json/version",
     ]);
-    expect(getCdpVersionUrl("127.0.0.1:9223")).toBe(
+    expect(getCdpVersionUrls("127.0.0.1:9223")).toEqual([
       "http://127.0.0.1:9223/json/version",
-    );
-    expect(getCdpVersionUrl("http://localhost:9224")).toBe(
+    ]);
+    expect(getCdpVersionUrls("http://localhost:9224")).toEqual([
       "http://localhost:9224/json/version",
-    );
+    ]);
   });
 
   test.each(["http", "ws"])(
@@ -399,9 +438,13 @@ nonCdpServer.listen(0, "127.0.0.1", () => {
     });
 
     try {
-      expect(assertCdpEndpoint(String(port))).toMatch(
-        new RegExp(`^http://(localhost|\\[::1\\]):${port}$`),
-      );
+      const probe = probeCdpEndpoint(String(port));
+      expect(probe.ok).toBe(true);
+      if (probe.ok) {
+        expect(probe.cdp).toMatch(
+          new RegExp(`^http://(localhost|\\[::1\\]):${port}$`),
+        );
+      }
       expect(getBrowserStatus(String(port)).cdp).toMatch(
         new RegExp(`^http://(localhost|\\[::1\\]):${port}$`),
       );

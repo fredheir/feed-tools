@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import packageManifest from "../package.json" with { type: "json" };
+import { getCdpVersionUrls, probeCdpEndpoint } from "../lib/browser.ts";
 import { assertChromeBinaryVersion } from "../lib/chrome-runtime.ts";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
@@ -205,47 +206,8 @@ function ensureFfmpeg() {
   run(process.execPath, [path.join(rootDir, "bin", "feed-setup-ffmpeg")]);
 }
 
-function cdpVersionUrls(cdpPort) {
-  return [
-    `http://127.0.0.1:${cdpPort}/json/version`,
-    `http://localhost:${cdpPort}/json/version`,
-    `http://[::1]:${cdpPort}/json/version`,
-  ];
-}
-
-function canReadCdpVersion(cdpPort) {
-  const script = `
-const controller = new AbortController();
-const timeout = setTimeout(() => controller.abort(), 1000);
-fetch(process.argv[1], { signal: controller.signal })
-  .then(async (response) => {
-    if (!response.ok) process.exit(1);
-    const payload = await response.json();
-    process.exit(typeof payload.webSocketDebuggerUrl === "string" ? 0 : 1);
-  })
-  .catch(() => process.exit(1))
-  .finally(() => clearTimeout(timeout));
-`;
-  try {
-    for (const url of cdpVersionUrls(cdpPort)) {
-      try {
-        execFileSync(process.execPath, ["-e", script, url], {
-          stdio: "ignore",
-          timeout: 2000,
-        });
-        return true;
-      } catch {
-        continue;
-      }
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 function launchWorkspaceChrome(cdpPort) {
-  if (canReadCdpVersion(cdpPort)) {
+  if (probeCdpEndpoint(cdpPort).ok) {
     throw new Error(
       `CDP port ${cdpPort} is already in use; choose another port with --cdp`,
     );
@@ -270,7 +232,7 @@ function launchWorkspaceChrome(cdpPort) {
   );
   const deadline = Date.now() + cdpProbeTimeoutMs;
   while (Date.now() < deadline) {
-    if (canReadCdpVersion(cdpPort)) {
+    if (probeCdpEndpoint(cdpPort).ok) {
       child.unref();
       console.log(`Chrome launched on CDP port ${cdpPort}; log: ${chromeLog}`);
       return;
@@ -283,7 +245,7 @@ function launchWorkspaceChrome(cdpPort) {
     // Process already exited.
   }
   throw new Error(
-    `Chrome did not expose CDP at ${cdpVersionUrls(cdpPort).join(", ")} within ${
+    `Chrome did not expose CDP at ${getCdpVersionUrls(cdpPort).join(", ")} within ${
       cdpProbeTimeoutMs / 1000
     }s; see ${chromeLog}`,
   );
