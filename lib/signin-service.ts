@@ -1,11 +1,7 @@
-import {
-  execFileSync,
-  spawn,
-  spawnSync,
-  type ChildProcess,
-} from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { getBrowserStatus } from "./browser-status.ts";
 import {
@@ -45,40 +41,14 @@ export function listSupportedSigninSources(): FeedSourceName[] {
   return SOURCE_NAMES.filter((source) => Boolean(SOURCE_TARGETS[source]));
 }
 
-function commandExists(command: string): boolean {
-  return (
-    spawnSync("sh", ["-c", `command -v ${command}`], {
-      stdio: "ignore",
-    }).status === 0
-  );
+interface CookieRecord {
+  host: string;
+  name: string;
 }
 
-function findPythonCommand(): string | null {
-  if (commandExists("python3")) return "python3";
-  if (commandExists("python")) return "python";
-  return null;
-}
-
-function assertPythonSqliteAvailable(): void {
-  const python = findPythonCommand();
-  if (!python) {
-    throw new Error(
-      "feed-signin requires python3 or python with sqlite3 support",
-    );
-  }
-  try {
-    execFileSync(python, ["-c", "import sqlite3"], {
-      stdio: "ignore",
-      timeout: 5000,
-    });
-  } catch (error) {
-    if (!(error instanceof Error)) {
-      throw error;
-    }
-    throw new Error(`${python} is available but cannot import sqlite3`, {
-      cause: error,
-    });
-  }
+interface CookieRow {
+  host_key?: unknown;
+  name?: unknown;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -90,9 +60,10 @@ export async function waitForCdp(
   child: ChildProcess,
 ): Promise<void> {
   const deadline = Date.now() + 20_000;
-  let status = getBrowserStatus(cdpPort);
+  let detail = "CDP did not respond";
   while (Date.now() < deadline) {
-    status = getBrowserStatus(cdpPort);
+    const status = getBrowserStatus(cdpPort);
+    detail = status.detail;
     if (status.ok) {
       try {
         assertSupportedChromeVersion(status.browser || "unknown");
@@ -108,7 +79,7 @@ export async function waitForCdp(
     await sleep(500);
   }
   throw new Error(
-    `Chrome did not expose CDP on ${cdpPort}: ${status.detail}; see ${CHROME_LOG}`,
+    `Chrome did not expose CDP on ${cdpPort}: ${detail}; see ${CHROME_LOG}`,
   );
 }
 
@@ -138,50 +109,43 @@ export function findCookieStores(profileDir: string): string[] {
   return stores;
 }
 
-export function hasAuthCookie(
-  cookieStores: string[],
+function readCookiesFromStores(cookieStores: string[]): CookieRecord[] {
+  const cookies: CookieRecord[] = [];
+  for (const store of cookieStores) {
+    let db: DatabaseSync | null = null;
+    try {
+      db = new DatabaseSync(store, { readOnly: true, timeout: 1000 });
+      const rows = db
+        .prepare("SELECT host_key, name FROM cookies")
+        .all() as CookieRow[];
+      for (const row of rows) {
+        cookies.push({
+          host: String(row.host_key ?? "")
+            .replace(/^\.+/, "")
+            .toLowerCase(),
+          name: String(row.name ?? ""),
+        });
+      }
+    } catch {
+      continue;
+    } finally {
+      db?.close();
+    }
+  }
+  return cookies;
+}
+
+function matchesAuthCookies(
+  cookies: CookieRecord[],
   authCookies: SourceSigninTarget["authCookies"],
 ): boolean {
-  const python = findPythonCommand();
-  if (!python || cookieStores.length === 0) return false;
-
-  const script = `
-import json
-import sqlite3
-import sys
-
-stores = json.loads(sys.argv[1])
-auth_cookies = json.loads(sys.argv[2])
-
-for store in stores:
-    try:
-        connection = sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=1)
-        try:
-            rows = connection.execute("select host_key, name from cookies").fetchall()
-        finally:
-            connection.close()
-    except Exception:
-        continue
-    for (host_key, cookie_name) in rows:
-        host = str(host_key or "").lstrip(".").lower()
-        name = str(cookie_name or "")
-        for check in auth_cookies:
-            names = set(str(candidate) for candidate in check["names"])
-            if name not in names:
-                continue
-            for domain in check["domains"]:
-                expected = str(domain).lower()
-                if host == expected or host.endswith("." + expected):
-                    sys.exit(0)
-sys.exit(1)
-`;
-
-  const result = spawnSync(
-    python,
-    ["-c", script, JSON.stringify(cookieStores), JSON.stringify(authCookies)],
-    { stdio: "ignore", timeout: 5000 },
+  return cookies.some(({ host, name }) =>
+    authCookies.some(
+      ({ names, domains }) =>
+        names.includes(name) &&
+        domains.some((d) => host === d || host.endsWith(`.${d}`)),
+    ),
   );
-  return result.status === 0;
 }
 
 export function getSigninStatus(
@@ -189,9 +153,13 @@ export function getSigninStatus(
   profileDir = CHROME_PROFILE,
 ): SigninStatusResult {
   const stores = findCookieStores(profileDir);
+  const cookies = sources.length > 0 ? readCookiesFromStores(stores) : [];
   const status: Partial<Record<FeedSourceName, boolean>> = {};
   for (const source of sources) {
-    status[source] = hasAuthCookie(stores, SOURCE_TARGETS[source].authCookies);
+    status[source] = matchesAuthCookies(
+      cookies,
+      SOURCE_TARGETS[source].authCookies,
+    );
   }
   return {
     profileDir,
@@ -222,7 +190,6 @@ export function launchChrome({
   profileDir?: string;
   logPath?: string;
 }): FeedSigninChromeProcess {
-  assertPythonSqliteAvailable();
   if (!fs.existsSync(chromeBin)) {
     throw new Error(
       `Chrome binary not found: ${chromeBin}. Run ./bin/feed-setup-sandbox first.`,
