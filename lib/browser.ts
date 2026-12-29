@@ -105,10 +105,6 @@ export function buildAgentBrowserArgs(
   return args.concat(commandArgs);
 }
 
-export function getCdpVersionUrl(cdp: string): string {
-  return getCdpVersionUrls(cdp)[0] ?? String(cdp || "").trim();
-}
-
 export function getCdpVersionUrls(cdp: string): string[] {
   const value = String(cdp || "").trim();
   if (/^\d+$/.test(value)) {
@@ -169,52 +165,78 @@ readVersion()
 	  })
 	  .finally(() => clearTimeout(timeout));
 `;
-  return execFileSync(process.execPath, ["-e", script, url, "2000"], {
-    encoding: "utf8",
-    timeout: CDP_PROBE_TIMEOUT_MS + 1000,
-  });
+  return execFileSync(
+    process.execPath,
+    ["-e", script, url, String(CDP_PROBE_TIMEOUT_MS)],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: CDP_PROBE_TIMEOUT_MS + 1000,
+    },
+  );
 }
 
-export function cdpValueForVersionUrl(input: string, url: string): string {
+type CdpProbeResult =
+  | { ok: true; cdp: string; versionUrl: string; browser: string | null }
+  | {
+      ok: false;
+      urls: string[];
+      invalids: Array<{ url: string; detail: string }>;
+    };
+
+function cdpValueForVersionUrl(input: string, url: string): string {
   if (!/^\d+$/.test(String(input || "").trim())) return input;
   const parsed = new URL(url);
-  if (parsed.hostname === "127.0.0.1") return input;
-  return parsed.origin;
+  return parsed.hostname === "127.0.0.1" ? input : parsed.origin;
 }
 
-export function assertCdpEndpoint(cdp: string): string {
+export function probeCdpEndpoint(cdp: string): CdpProbeResult {
   const urls = getCdpVersionUrls(cdp);
-  const failures: string[] = [];
-  const invalids: string[] = [];
-  let output = "";
+  const invalids: Array<{ url: string; detail: string }> = [];
+
   for (const url of urls) {
+    let output = "";
     try {
       output = readCdpVersionPayload(url);
     } catch {
-      failures.push(url);
       continue;
     }
 
     try {
-      const parsed = JSON.parse(output) as { webSocketDebuggerUrl?: unknown };
+      const parsed = JSON.parse(output) as {
+        Browser?: unknown;
+        webSocketDebuggerUrl?: unknown;
+      };
       if (typeof parsed.webSocketDebuggerUrl === "string") {
-        return cdpValueForVersionUrl(cdp, url);
+        return {
+          ok: true,
+          cdp: cdpValueForVersionUrl(cdp, url),
+          versionUrl: url,
+          browser: typeof parsed.Browser === "string" ? parsed.Browser : null,
+        };
       }
+      invalids.push({
+        url,
+        detail: `${url} did not include webSocketDebuggerUrl`,
+      });
     } catch {
-      invalids.push(url);
-      continue;
+      invalids.push({ url, detail: `${url} did not return JSON` });
     }
-
-    invalids.push(url);
   }
 
-  if (invalids.length > 0) {
+  return { ok: false, urls, invalids };
+}
+
+function assertCdpProbe(cdp: string): Extract<CdpProbeResult, { ok: true }> {
+  const probe = probeCdpEndpoint(cdp);
+  if (probe.ok) return probe;
+  if (probe.invalids.length > 0) {
     throw new Error(
-      `CDP endpoint ${cdp} responded at ${invalids.join(", ")}, but it did not look like Chrome DevTools Protocol JSON. Use a dedicated Chrome debugging port for feed capture.`,
+      `CDP endpoint ${cdp} responded at ${probe.invalids.map((item) => item.url).join(", ")}, but it did not look like Chrome DevTools Protocol JSON. Use a dedicated Chrome debugging port for feed capture.`,
     );
   }
   throw new Error(
-    `CDP endpoint ${cdp} did not respond at ${failures.join(", ")}. If port ${cdp} is owned by Codex Desktop or another embedded browser, launch a dedicated Chrome profile on another port such as 9223 and set capture.browser.cdp to that port.`,
+    `CDP endpoint ${cdp} did not respond at ${probe.urls.join(", ")}. If port ${cdp} is owned by Codex Desktop or another embedded browser, launch a dedicated Chrome profile on another port such as 9223 and set capture.browser.cdp to that port.`,
   );
 }
 
@@ -226,8 +248,7 @@ function runAgentBrowser(
   const { commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS, ...browserOptions } =
     options;
   const normalized = normalizeBrowserOptions(browserOptions);
-  let effectiveOptions = normalized;
-  let endpoint = normalized.cdp ? assertCdpEndpoint(normalized.cdp) : null;
+  let endpoint = normalized.cdp;
   if (normalized.autoConnect) {
     endpoint = autoConnectedEndpoints?.get(normalized.session) ?? null;
     if (!endpoint) {
@@ -246,16 +267,20 @@ function runAgentBrowser(
       autoConnectedEndpoints?.set(normalized.session, endpoint);
     }
   }
-  if (endpoint) {
-    effectiveOptions = { ...normalized, autoConnect: false, cdp: endpoint };
-  } else {
+  if (!endpoint) {
     // agent-browser can inject sandbox-disabling flags after our option checks.
     // Only the owned launcher may start Chrome; capture attaches over CDP.
     throw new Error(
       "Start Chrome with feed_browser_start and set capture.browser.cdp, or use auto-connect with an existing browser. Feed tools refuses agent-browser-managed Chrome startup because it cannot guarantee sandboxing.",
     );
   }
-  return executeAgentBrowser(effectiveOptions, commandArgs, commandTimeoutMs);
+  const probe = assertCdpProbe(endpoint);
+  assertSupportedChromeVersion(probe.browser || "unknown");
+  return executeAgentBrowser(
+    { ...normalized, autoConnect: false, cdp: probe.cdp },
+    commandArgs,
+    commandTimeoutMs,
+  );
 }
 
 function executeAgentBrowser(
@@ -263,13 +288,7 @@ function executeAgentBrowser(
   commandArgs: string[],
   timeout: number,
 ): string {
-  if (options.cdp) {
-    const payload = JSON.parse(
-      readCdpVersionPayload(getCdpVersionUrl(options.cdp)),
-    ) as { Browser?: string };
-    assertSupportedChromeVersion(payload.Browser || "unknown");
-  }
-  return execFileSync(
+  const output = execFileSync(
     agentBrowserCommand(),
     buildAgentBrowserArgs(options, commandArgs),
     {
@@ -277,7 +296,8 @@ function executeAgentBrowser(
       timeout,
       maxBuffer: 20 * 1024 * 1024,
     },
-  )
+  );
+  return output
     .replace(AGENT_BROWSER_IGNORED_WARNING_PATTERN, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
