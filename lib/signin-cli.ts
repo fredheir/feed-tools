@@ -5,11 +5,10 @@ import {
   DEFAULT_INTERVAL_MS,
   DEFAULT_TIMEOUT_MS,
   launchChrome,
-  listSupportedSigninSources,
   runSigninWait,
   waitForCdp,
 } from "./signin-service.ts";
-import { SOURCE_NAME_SET } from "./source-metadata.ts";
+import { SOURCE_NAMES, SOURCE_NAME_SET } from "./source-metadata.ts";
 import type { FeedSourceName } from "./types.ts";
 
 interface ParsedArgs {
@@ -81,9 +80,7 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   if (sources.length === 0) {
-    throw new Error(
-      `Provide at least one source: ${listSupportedSigninSources().join(", ")}`,
-    );
+    throw new Error(`Provide at least one source: ${SOURCE_NAMES.join(", ")}`);
   }
   return { sources, cdpPort, intervalMs, timeoutMs };
 }

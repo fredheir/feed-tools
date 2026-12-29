@@ -1,42 +1,53 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
 import {
   findCookieStores,
-  hasAuthCookie,
+  getSigninStatus,
   launchChrome,
 } from "../lib/signin-service.ts";
 
-function createCookieStore(
-  cookies: Array<{ host: string; name: string }>,
-): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-signin-"));
-  const store = path.join(dir, "Cookies");
-  const script = `
-import sqlite3
-import sys
-import json
+const tempDirs: string[] = [];
 
-store = sys.argv[1]
-cookies = json.loads(sys.argv[2])
-connection = sqlite3.connect(store)
-connection.execute("create table cookies (host_key text, name text)")
-for cookie in cookies:
-    connection.execute("insert into cookies (host_key, name) values (?, ?)", (cookie["host"], cookie["name"]))
-connection.commit()
-connection.close()
-`;
-  execFileSync("python3", ["-c", script, store, JSON.stringify(cookies)]);
-  return store;
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
 }
+
+function writeCookieStore(
+  store: string,
+  cookies: Array<{ host: string; name: string }>,
+): void {
+  fs.mkdirSync(path.dirname(store), { recursive: true });
+  const db = new DatabaseSync(store);
+  try {
+    db.exec("CREATE TABLE cookies (host_key TEXT, name TEXT)");
+    const insert = db.prepare(
+      "INSERT INTO cookies (host_key, name) VALUES (?, ?)",
+    );
+    for (const cookie of cookies) {
+      insert.run(cookie.host, cookie.name);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe("feed-signin helpers", () => {
   test("finds cookie stores under the Chrome profile", () => {
-    const profile = fs.mkdtempSync(path.join(os.tmpdir(), "feed-profile-"));
+    const profile = makeTempDir("feed-profile-");
     const store = path.join(profile, "Default", "Network", "Cookies");
     fs.mkdirSync(path.dirname(store), { recursive: true });
     fs.writeFileSync(store, "");
@@ -45,20 +56,52 @@ describe("feed-signin helpers", () => {
   });
 
   test("requires an authenticated cookie name on an expected domain", () => {
-    const store = createCookieStore([
+    const profile = makeTempDir("feed-signin-");
+    writeCookieStore(path.join(profile, "Default", "Cookies"), [
       { host: ".x.com", name: "guest_id" },
-      { host: "accounts.google.com", name: "SID" },
+      { host: "notx.com", name: "auth_token" },
+      { host: "accounts.GOOGLE.com", name: "SID" },
+    ]);
+
+    expect(getSigninStatus(["x", "youtube", "bluesky"], profile)).toEqual({
+      profileDir: profile,
+      cookieStoresFound: 1,
+      status: {
+        x: false,
+        youtube: true,
+        bluesky: false,
+      },
+      missing: ["x", "bluesky"],
+    });
+  });
+
+  test("evaluates multiple sources in one pass and skips corrupt or empty stores", () => {
+    const profile = makeTempDir("feed-profile-");
+    const corruptStore = path.join(profile, "Profile 1", "Cookies");
+    fs.mkdirSync(path.dirname(corruptStore), { recursive: true });
+    fs.writeFileSync(corruptStore, "not a sqlite database");
+    const emptyStore = path.join(profile, "Profile 2", "Cookies");
+    fs.mkdirSync(path.dirname(emptyStore), { recursive: true });
+    fs.writeFileSync(emptyStore, "");
+    writeCookieStore(path.join(profile, "Default", "Network", "Cookies"), [
+      { host: "..x.com", name: "auth_token" },
+      { host: "www.linkedin.com", name: "li_at" },
+      { host: ".facebook.com", name: "sb" },
     ]);
 
     expect(
-      hasAuthCookie([store], [{ domains: ["x.com"], names: ["auth_token"] }]),
-    ).toBe(false);
-    expect(
-      hasAuthCookie([store], [{ domains: ["google.com"], names: ["SID"] }]),
-    ).toBe(true);
-    expect(
-      hasAuthCookie([store], [{ domains: ["bsky.app"], names: ["SID"] }]),
-    ).toBe(false);
+      getSigninStatus(["x", "linkedin", "facebook", "youtube"], profile),
+    ).toEqual({
+      profileDir: profile,
+      cookieStoresFound: 3,
+      status: {
+        x: true,
+        linkedin: true,
+        facebook: false,
+        youtube: false,
+      },
+      missing: ["facebook", "youtube"],
+    });
   });
 
   test("rejects occupied non-CDP endpoints before launching Chrome", async () => {
