@@ -1,4 +1,4 @@
-import { DEFAULT_SAVE_DIR, loadConfig, getSaveDir } from "./config.ts";
+import { loadConfig, getSaveDir } from "./config.ts";
 import { getDocumentSources } from "./document-sources.ts";
 import { loadAllocationFromDb } from "./sqlite-store.ts";
 import { resolveSelectionList } from "./selection.ts";
@@ -111,21 +111,11 @@ function assignCategories(
   return next;
 }
 
-function hasNewUnclassifiedItems(
-  document: FeedDocument,
-  saveDir: string,
+function isUnclassified(
+  allocation: FeedAllocation,
+  id: string | null,
 ): boolean {
-  const allocation = loadAllocationFromDb(
-    saveDir || DEFAULT_SAVE_DIR,
-    document,
-  );
-  return document.items.some(
-    (item) =>
-      item.capture_count === 1 &&
-      item.last_seen_at === document.captured_at &&
-      Boolean(item.id) &&
-      !allocation?.items?.[item.id as string]?.category,
-  );
+  return !id || !allocation.items[id]?.category;
 }
 
 function groupPickedRowsByCategory(
@@ -172,7 +162,7 @@ function groupPickedRowsByCategory(
 export {
   assignCategories,
   groupPickedRowsByCategory,
-  hasNewUnclassifiedItems,
+  isUnclassified,
   loadAllocationFromDocument,
   mergeAllocations,
 };

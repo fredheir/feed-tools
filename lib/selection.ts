@@ -32,11 +32,15 @@ export function loadDocument(inputPath: string): FeedDocument {
   return normalizePersistedDocument(document, { context: "loadDocument" });
 }
 
-export function buildRows(document: FeedDocument): SelectionRow[] {
-  return document.items.map((item, index) => ({
-    row: index + 1,
-    item,
-  }));
+export function buildRows(
+  document: FeedDocument,
+  include?: (item: FeedItem) => boolean,
+): SelectionRow[] {
+  const rows: SelectionRow[] = [];
+  for (const [index, item] of document.items.entries()) {
+    if (!include || include(item)) rows.push({ row: index + 1, item });
+  }
+  return rows;
 }
 
 function summarizeText(value: unknown, maxLength = 110): string {
@@ -126,23 +130,17 @@ export function printMatchedRows(
 }
 
 export function printClassificationRows(
-  document: FeedDocument,
-  allocation: FeedAllocation | null,
+  rows: SelectionRow[],
+  source: string,
   options: { limit?: number | null } = {},
 ): string {
   const { limit } = options;
-  let rows = buildRows(document).filter(
-    ({ item }) =>
-      !item.id || !allocation?.items || !allocation.items[item.id]?.category,
-  );
-  if (hasPositiveLimit(limit)) {
-    rows = rows.slice(0, limit);
-  }
-  return rows
+  const selectedRows = hasPositiveLimit(limit) ? rows.slice(0, limit) : rows;
+  return selectedRows
     .map(({ row, item }) => {
       return [
         row,
-        item.source || document.source || "",
+        item.source || source || "",
         item.id || "",
         getItemHandle(item),
         summarizeText(getItemText(item), 140),

@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { isUnclassified } from "./allocation.ts";
 import { requireArgValue } from "./cli-args.ts";
 import {
   loadConfig,
@@ -14,6 +15,7 @@ import { exportDocumentsFromDb, loadAllocationFromDb } from "./sqlite-store.ts";
 import { appendCommaList, resolveSelectedSources } from "./source-selection.ts";
 import {
   buildClassificationPrompt,
+  buildRows,
   printClassificationRows,
   printMatchedRows,
   printRowsWithAllocation,
@@ -194,18 +196,17 @@ fs.writeFileSync(
   "utf8",
 );
 
-const classificationListing = printClassificationRows(
-  resultDocument,
-  allocation,
-  { limit },
+const unclassified = buildRows(resultDocument, (item) =>
+  isUnclassified(allocation, item.id),
 );
-const hasUnclassified = Boolean(classificationListing);
 
-if (hasUnclassified) {
-  process.stdout.write(`${path.resolve(outputPath)}\n`);
-  process.stdout.write(`${printRenderContext(config)}\n`);
+process.stdout.write(`${path.resolve(outputPath)}\n`);
+process.stdout.write(`${printRenderContext(config)}\n`);
+if (unclassified.length) {
   process.stdout.write(`${buildClassificationPrompt(curation)}\n`);
-  process.stdout.write(`${classificationListing}\n`);
+  process.stdout.write(
+    `${printClassificationRows(unclassified, resultDocument.source, { limit })}\n`,
+  );
   process.exit(2);
 }
 
@@ -216,6 +217,4 @@ const listing = matchedRows
       fallbackCategory,
     });
 
-process.stdout.write(`${path.resolve(outputPath)}\n`);
-process.stdout.write(`${printRenderContext(config)}\n`);
 process.stdout.write(`${listing}\n`);

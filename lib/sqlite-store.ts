@@ -42,6 +42,8 @@ interface ItemCategoryRow {
 }
 
 interface CaptureOptions {
+  capturedKeys?: ReadonlySet<string>;
+  importHistory?: boolean;
   snapshotPath?: string | null;
   latestPath?: string | null;
 }
@@ -213,10 +215,12 @@ function persistSourceDocument(
   {
     sourceName,
     document,
+    capturedKeys,
+    importHistory = false,
     snapshotPath = null,
     latestPath = null,
   }: { sourceName: string; document: FeedDocument } & CaptureOptions,
-): number {
+): FeedAllocation {
   const db = openDatabase(saveDir);
   try {
     const normalizedBaseDocument = normalizeStoredDocument(document, {
@@ -269,7 +273,8 @@ function persistSourceDocument(
          last_seen_at = excluded.last_seen_at,
          capture_count = excluded.capture_count,
          last_capture_id = excluded.last_capture_id,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at
+       RETURNING category`,
     );
     const captureItemInsert = db.prepare(
       `INSERT INTO capture_items (capture_id, item_key, position)
@@ -290,6 +295,11 @@ function persistSourceDocument(
       JSON.stringify(normalizedDocument),
     );
 
+    const allocation: FeedAllocation = {
+      version: 1,
+      source: sourceName,
+      items: {},
+    };
     for (const [index, item] of normalizedDocument.items.entries()) {
       const itemKey = getPreferredItemKey(item, {
         source: item.source || sourceName,
@@ -298,7 +308,9 @@ function persistSourceDocument(
       if (!itemKey) {
         throw new Error(`Missing item key for ${sourceName} item ${index + 1}`);
       }
-      itemUpsert.run(
+      const captured = !capturedKeys || capturedKeys.has(itemKey);
+      if (!captured && !importHistory) continue;
+      const { category } = itemUpsert.get(
         itemKey,
         item.source || sourceName,
         item.id || null,
@@ -312,13 +324,14 @@ function persistSourceDocument(
         null,
         0,
         null,
-        captureId,
-      );
-      captureItemInsert.run(captureId, itemKey, index + 1);
+        captured ? captureId : null,
+      ) as { category: string | null };
+      if (item.id && category) allocation.items[item.id] = { category };
+      if (captured) captureItemInsert.run(captureId, itemKey, index + 1);
     }
 
     db.exec("COMMIT");
-    return captureId;
+    return allocation;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;

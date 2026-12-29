@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
 import { captureBrowserFeed } from "../lib/browser-feed-capture.ts";
 import {
@@ -12,7 +13,12 @@ import {
   persistCapturedDocument,
   runSourceCapture,
 } from "../lib/source-capture.ts";
-import { exportDocumentsFromDb, getDatabasePath } from "../lib/sqlite-store.ts";
+import {
+  exportDocumentsFromDb,
+  getDatabasePath,
+  persistSourceDocument,
+  saveAllocationToDb,
+} from "../lib/sqlite-store.ts";
 import { readFixture, repoRoot } from "./helpers/cli-config.mts";
 
 const tempDirs = [];
@@ -104,7 +110,7 @@ describe("runSourceCapture", () => {
       },
     };
 
-    const document = await runSourceCapture(adapter, {
+    const { document, needsClassification } = await runSourceCapture(adapter, {
       saveDir,
       browserOptions: {
         session: "demo-session",
@@ -127,6 +133,7 @@ describe("runSourceCapture", () => {
       },
     });
 
+    expect(needsClassification).toBe(true);
     expect(document.source).toBe("demo");
     expect(document.items).toHaveLength(1);
     expect(document.items[0]).toMatchObject({
@@ -155,6 +162,67 @@ describe("runSourceCapture", () => {
 
     const exported = exportDocumentsFromDb(saveDir, { sources: ["demo"] });
     expect(exported).toEqual(document);
+  });
+
+  test("retains unseen history without reporting it as a new capture at the same timestamp", async () => {
+    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-tools-test-"));
+    tempDirs.push(saveDir);
+    const capture = (ids) =>
+      persistCapturedDocument(
+        normalizeDocument(
+          {
+            captured_at: "2026-04-03T10:00:00Z",
+            items: ids.map((id) => ({ id })),
+          },
+          "x",
+        ),
+        { sourceName: "x", assetsDir: "", saveDir },
+      );
+
+    await capture(["x:1", "x:2"]);
+    const repeated = await capture(["x:1"]);
+    expect(repeated.needsClassification).toBe(false);
+    expect(repeated.document.items.map((item) => item.id)).toEqual([
+      "x:1",
+      "x:2",
+    ]);
+
+    const db = new DatabaseSync(getDatabasePath(saveDir));
+    try {
+      const latest = db
+        .prepare(
+          "SELECT item_id FROM items WHERE last_capture_id = (SELECT MAX(id) FROM captures)",
+        )
+        .all();
+      expect(latest.map((row) => row.item_id)).toEqual(["x:1"]);
+    } finally {
+      db.close();
+    }
+    expect((await capture(["x:3"])).needsClassification).toBe(true);
+  });
+
+  test("a post returning to the current feed keeps its stored classification", async () => {
+    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-tools-test-"));
+    tempDirs.push(saveDir);
+    const document = normalizeDocument({ items: [{ id: "x:1" }] }, "x");
+    const sourceName = "x";
+    persistSourceDocument(saveDir, { sourceName, document });
+    saveAllocationToDb(saveDir, document, {
+      version: 1,
+      source: sourceName,
+      items: { "x:1": { category: "Coding" } },
+    });
+    persistSourceDocument(saveDir, {
+      sourceName,
+      document: { ...document, items: [] },
+    });
+
+    const capture = await persistCapturedDocument(document, {
+      sourceName,
+      assetsDir: "",
+      saveDir,
+    });
+    expect(capture.needsClassification).toBe(false);
   });
 
   test("fails closed when a source extracts zero items", async () => {
