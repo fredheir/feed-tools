@@ -10,7 +10,6 @@ import {
   resolveChromeBin,
 } from "./chrome-runtime.ts";
 import {
-  SOURCE_NAMES,
   SOURCE_SIGNIN_TARGETS,
   type SourceSigninTarget,
 } from "./source-metadata.ts";
@@ -35,20 +34,9 @@ type FeedSigninChromeProcess = ChildProcess & {
   profileDir: string;
 };
 
-export const SOURCE_TARGETS = SOURCE_SIGNIN_TARGETS;
-
-export function listSupportedSigninSources(): FeedSourceName[] {
-  return SOURCE_NAMES.filter((source) => Boolean(SOURCE_TARGETS[source]));
-}
-
 interface CookieRecord {
   host: string;
   name: string;
-}
-
-interface CookieRow {
-  host_key?: unknown;
-  name?: unknown;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -115,9 +103,7 @@ function readCookiesFromStores(cookieStores: string[]): CookieRecord[] {
     let db: DatabaseSync | null = null;
     try {
       db = new DatabaseSync(store, { readOnly: true, timeout: 1000 });
-      const rows = db
-        .prepare("SELECT host_key, name FROM cookies")
-        .all() as CookieRow[];
+      const rows = db.prepare("SELECT host_key, name FROM cookies").all();
       for (const row of rows) {
         cookies.push({
           host: String(row.host_key ?? "")
@@ -158,7 +144,7 @@ export function getSigninStatus(
   for (const source of sources) {
     status[source] = matchesAuthCookies(
       cookies,
-      SOURCE_TARGETS[source].authCookies,
+      SOURCE_SIGNIN_TARGETS[source].authCookies,
     );
   }
   return {
@@ -218,7 +204,7 @@ export function launchChrome({
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-features=LockProfileCookieDatabase",
-      ...sources.map((source) => SOURCE_TARGETS[source].url),
+      ...sources.map((source) => SOURCE_SIGNIN_TARGETS[source].url),
     ],
     {
       stdio: ["ignore", logFd, logFd],

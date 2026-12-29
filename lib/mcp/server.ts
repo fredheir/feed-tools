@@ -11,8 +11,12 @@ import {
   writeConfigFromPreferences,
 } from "../config.ts";
 import { type DoctorResult, runDoctor } from "../doctor-service.ts";
-import { SOURCE_TARGETS, getSigninStatus } from "../signin-service.ts";
-import { SOURCE_NAMES, SOURCE_NAME_SET } from "../source-metadata.ts";
+import { getSigninStatus } from "../signin-service.ts";
+import {
+  SOURCE_NAMES,
+  SOURCE_NAME_SET,
+  SOURCE_SIGNIN_TARGETS,
+} from "../source-metadata.ts";
 import type { FeedSourceName } from "../types.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
@@ -314,7 +318,7 @@ const TOOLS: McpToolDefinition[] = [
       if (sources.length === 0) throw new Error("Provide at least one source");
       const resolvedProfileDir = profileDir(args);
       const openedUrls = Object.fromEntries(
-        sources.map((source) => [source, SOURCE_TARGETS[source].url]),
+        sources.map((source) => [source, SOURCE_SIGNIN_TARGETS[source].url]),
       );
       const browser = await startBrowser({
         cdpPort: numberValue(args.cdp_port),
