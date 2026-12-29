@@ -273,14 +273,6 @@ export interface CategoryAssignment {
   selection: string | string[];
 }
 
-export interface CaptureAdapter {
-  name: FeedSourceName;
-  captureDocument: (options: {
-    limit: number;
-    browserOptions: NormalizedBrowserOptions;
-  }) => Promise<FeedDocument>;
-}
-
 export interface BrowserSession {
   options: NormalizedBrowserOptions;
   run: (

@@ -1,87 +1,75 @@
 import { describe, expect, test } from "vitest";
-import {
-  extractFacebookSourceItemId,
-  isFacebookItemWorthKeeping,
-  normalizeFacebookExtractionDocument,
-  scoreFacebookItemQuality,
-} from "../sources/facebook/capture.ts";
-import { canonicalizeItemUrl } from "../lib/item-shape.ts";
-import { readFixture } from "./helpers/cli-config.mts";
+import { source } from "../sources/facebook/capture.ts";
+import { collectPage } from "../lib/feed-item-collection.ts";
+import { isFacebookItemWorthKeeping } from "../sources/facebook/parse.ts";
+import { parseFacebookLink } from "../lib/item-shape.ts";
 
-describe("extractFacebookSourceItemId", () => {
-  test("extracts profile post identifiers", () => {
+describe("Facebook links", () => {
+  test.each([
+    [
+      "/Groups/123/Posts/456/?comment_id=42",
+      "/Groups/123/Posts/456",
+      "groups:456",
+    ],
+    [
+      "/groups/abc/permalink/987/comment/1",
+      "/groups/abc/permalink/987/comment/1",
+      "groups:987",
+    ],
+    ["/page/videos/555/extra", "/page/videos/555/extra", "video:555"],
+    [
+      "/author/posts/pfbid02/photos",
+      "/author/posts/pfbid02/photos",
+      "posts:pfbid02",
+    ],
+    [
+      "https://m.facebook.com/Plugins/Post.php/?href=https%3A%2F%2Fwww.facebook.com%2Falex%2Fposts%2Fpfbid1",
+      "/alex/posts/pfbid1",
+      "posts:pfbid1",
+    ],
+    [
+      "https://l.facebook.com/l.php?u=https%3A%2F%2Fm.facebook.com%2Freel%2F987%2F%3F__tn__%3D-R",
+      "/reel/987",
+      "reel:987",
+    ],
+    ["/Photo/?fbid=42&set=pcb.1", "/photo?fbid=42", "photo:42"],
+    [
+      "/Permalink.php/?story_fbid=12&id=42&extra=1",
+      "/permalink.php?story_fbid=12&id=42",
+      "permalink:12",
+    ],
+    ["/Watch/?v=13&ref=share&extra=1", "/watch?v=13", "watch:13"],
+    ["/groups/123/", "/groups/123", null],
+    ["/watch", "/watch", null],
+    ["/photo", "/photo", null],
+    ["/permalink.php?id=42", "/permalink.php?id=42", null],
+  ])(
+    "resolves the canonical link and post identity for %s",
+    (input, path, sourceItemId) => {
+      expect(parseFacebookLink(input)).toMatchObject({
+        href: `https://www.facebook.com${path}`,
+        sourceItemId,
+      });
+    },
+  );
+
+  test("redirects retain external destinations and reject non-web schemes", () => {
+    const url = "https://example.com/groups/1/posts/2?keep=1";
+    for (const prefix of [
+      "https://lm.facebook.com/l.php?u=",
+      "/plugins/post.php?href=",
+    ]) {
+      expect(
+        parseFacebookLink(prefix + encodeURIComponent(url + "&utm_source=fb")),
+      ).toEqual({ href: url, sourceItemId: null, kind: "link" });
+      expect(parseFacebookLink(prefix + "javascript%3Aalert(1)")).toBeNull();
+    }
     expect(
-      extractFacebookSourceItemId(
-        "https://www.facebook.com/joerg.d.fischer/posts/pfbid02Example123/?__tn__=-R",
+      parseFacebookLink(
+        "https://notfacebook.com/plugins/post.php?href=external",
       ),
-    ).toBe("posts:pfbid02Example123");
-  });
-
-  test("extracts photo identifiers", () => {
-    expect(
-      extractFacebookSourceItemId(
-        "https://www.facebook.com/photo/?fbid=10237530311591191&set=pcb.10237530313511239",
-      ),
-    ).toBe("photo:10237530311591191");
-  });
-
-  test("extracts permalink identifiers", () => {
-    expect(
-      extractFacebookSourceItemId(
-        "https://www.facebook.com/permalink.php?story_fbid=123456789&id=42",
-      ),
-    ).toBe("permalink:123456789");
-  });
-
-  test("extracts group permalink identifiers", () => {
-    expect(
-      extractFacebookSourceItemId(
-        "https://www.facebook.com/groups/123/permalink/987654321/",
-      ),
-    ).toBe("groups:987654321");
-  });
-
-  test("extracts watch identifiers from query strings", () => {
-    expect(
-      extractFacebookSourceItemId("https://www.facebook.com/watch/?v=13579"),
-    ).toBe("watch:13579");
-  });
-
-  test("unwraps l.facebook redirects", () => {
-    expect(
-      extractFacebookSourceItemId(
-        "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.facebook.com%2Freel%2F987654321%2F",
-      ),
-    ).toBe("reel:987654321");
-  });
-
-  test("extracts ids from facebook plugin embed urls", () => {
-    expect(
-      extractFacebookSourceItemId(
-        "https://www.facebook.com/plugins/post.php?href=https%3A%2F%2Fwww.facebook.com%2Falexander.etkind%2Fposts%2Fpfbid0TQKi5xS119xFbjZtcFVBoZjMX4qiWq3ZWEpe5gACXNi4E3obo6tnxUqVe77rTDD7l&show_text=true&width=500",
-      ),
-    ).toBe(
-      "posts:pfbid0TQKi5xS119xFbjZtcFVBoZjMX4qiWq3ZWEpe5gACXNi4E3obo6tnxUqVe77rTDD7l",
-    );
-  });
-
-  test("ignores generic profile links", () => {
-    expect(extractFacebookSourceItemId("https://www.facebook.com/rolfef")).toBe(
-      null,
-    );
-  });
-});
-
-describe("facebook url canonicalization", () => {
-  test("unwraps facebook plugin post href values", () => {
-    expect(
-      canonicalizeItemUrl(
-        "facebook",
-        "https://www.facebook.com/plugins/post.php?href=https%3A%2F%2Fwww.facebook.com%2Falexander.etkind%2Fposts%2Fpfbid0TQKi5xS119xFbjZtcFVBoZjMX4qiWq3ZWEpe5gACXNi4E3obo6tnxUqVe77rTDD7l&show_text=true&width=500",
-      ),
-    ).toBe(
-      "https://www.facebook.com/alexander.etkind/posts/pfbid0TQKi5xS119xFbjZtcFVBoZjMX4qiWq3ZWEpe5gACXNi4E3obo6tnxUqVe77rTDD7l",
-    );
+    ).toMatchObject({ kind: "link", sourceItemId: null });
+    expect(parseFacebookLink("javascript:alert(1)")).toBeNull();
   });
 });
 
@@ -98,7 +86,6 @@ describe("facebook item quality", () => {
       source_item_id: null,
     };
 
-    expect(scoreFacebookItemQuality(item)).toBeGreaterThanOrEqual(4);
     expect(isFacebookItemWorthKeeping(item)).toBe(true);
   });
 
@@ -114,7 +101,6 @@ describe("facebook item quality", () => {
       source_item_id: null,
     };
 
-    expect(scoreFacebookItemQuality(item)).toBeLessThan(4);
     expect(isFacebookItemWorthKeeping(item)).toBe(false);
   });
 
@@ -134,45 +120,22 @@ describe("facebook item quality", () => {
 
     expect(isFacebookItemWorthKeeping(item)).toBe(true);
   });
-
-  test("real-browser snapshot fixture still exposes parser signals", () => {
-    const snapshot = readFixture("facebook", "snapshot.txt");
-
-    expect(snapshot).toContain('heading "Feed posts" [level=3');
-    expect(snapshot).toContain('button "Like"');
-    expect(snapshot).toContain('button "Leave a comment"');
-    expect(snapshot).toContain(
-      'button "Send this to friends or post it on your profile."',
-    );
-    expect(snapshot).toContain('heading "Sponsored" [level=3');
-  });
 });
 
 describe("facebook CiC extraction normalisation", () => {
   test("canonicalizes extracted items and derives source ids", () => {
-    const document = normalizeFacebookExtractionDocument({
+    const document = collectPage(source, {
       captured_at: "2026-04-28T05:00:00Z",
       items: [
         {
-          source: "facebook",
-          index: 1,
           url: "https://www.facebook.com/rolfef/posts/pfbid123/?__tn__=-R",
-          author: {
-            handle: "Rolf",
-            display_name: "Rolf",
-            profile_image_url: "https://example.com/profile.jpg",
-          },
+          content: { text: "Documented post." },
+        },
+        {
+          url: "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2Fgroups%2F1%2Fposts%2F2%3Futm_source%3Dfb",
+          author: { handle: "Rolf" },
           content: {
-            text: "This is a real Facebook post extracted from the rendered DOM.",
-          },
-          stats: { like: "10", reply: "2", share: "1", view: null },
-          media: [],
-          cards: [],
-          embedded_links: [],
-          thread: {
-            has_thread_line: false,
-            thread_line_height: null,
-            thread_line_x: null,
+            text: "An external article can still be part of a longer original Facebook post, even without a Facebook permalink.",
           },
         },
       ],
@@ -180,10 +143,12 @@ describe("facebook CiC extraction normalisation", () => {
 
     expect(document.source).toBe("facebook");
     expect(document.captured_at).toBe("2026-04-28T05:00:00Z");
-    expect(document.items).toHaveLength(1);
+    expect(document.items).toHaveLength(2);
     expect(document.items[0].source_item_id).toBe("posts:pfbid123");
     expect(document.items[0].url).toBe(
       "https://www.facebook.com/rolfef/posts/pfbid123",
     );
+    expect(document.items[1].source_item_id).toBeNull();
+    expect(document.items[1].url).toBe("https://example.com/groups/1/posts/2");
   });
 });

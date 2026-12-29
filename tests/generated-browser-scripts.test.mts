@@ -1,14 +1,16 @@
 import vm from "node:vm";
 import { describe, expect, test } from "vitest";
 
-import { buildExtractionScript as buildBlueskyScript } from "../sources/bluesky/capture.ts";
-import { buildExtractionScript as buildFacebookScript } from "../sources/facebook/capture.ts";
-import { isFacebookPermalinkUrl } from "../sources/facebook/parse.ts";
-import { buildExtractionScript as buildInstagramScript } from "../sources/instagram/capture.ts";
-import { buildExtractionScript as buildLinkedInScript } from "../sources/linkedin/capture.ts";
-import { buildExtractionScript as buildTikTokScript } from "../sources/tiktok/capture.ts";
-import { buildExtractionScript as buildXScript } from "../sources/x/capture.ts";
-import { buildExtractionScript as buildYouTubeScript } from "../sources/youtube/capture.ts";
+import { execFileSync } from "node:child_process";
+import { readFixture } from "./helpers/cli-config.mts";
+// Exercise the published CLI. A test bundler rewrites imports in serialized helpers.
+function getExtractionScript(source: string, limit: number) {
+  return execFileSync(
+    process.execPath,
+    ["bin/feed-capture-cic", "extract", source, String(limit)],
+    { encoding: "utf8" },
+  );
+}
 
 interface FacebookStubLink {
   href: string;
@@ -82,9 +84,10 @@ function runFacebookExtractionScript(
     url: string | null;
     author: { handle: string | null; profile_url: string | null };
     content: { text: string };
+    embedded_links: Array<{ href: string; text: string | null; kind: string }>;
   }>;
 } {
-  const script = buildFacebookScript(limit);
+  const script = getExtractionScript("facebook", limit);
   const raw = vm.runInNewContext(script, {
     document: createFacebookDocumentStub(articles),
     URL,
@@ -92,50 +95,58 @@ function runFacebookExtractionScript(
   return JSON.parse(raw);
 }
 
-const scripts = {
-  bluesky: buildBlueskyScript,
-  facebook: buildFacebookScript,
-  instagram: buildInstagramScript,
-  linkedin: buildLinkedInScript,
-  tiktok: buildTikTokScript,
-  x: buildXScript,
-  youtube: buildYouTubeScript,
-};
-
 describe("generated browser extraction scripts", () => {
-  test.each(Object.entries(scripts))(
-    "%s script is a self-invoking browser expression",
-    (_source, buildScript) => {
-      const script = buildScript(2);
-
-      expect(script).toContain("(() => {");
-      expect(script).toContain("const limit = 2;");
-      expect(script).toContain("return JSON.stringify");
-      expect(script).not.toContain("[native code]");
-      expect(script).not.toContain("undefined(");
-      expect(script).not.toContain("__name(");
-      expect(script).not.toContain("\b");
-    },
-  );
-
-  test("tiktok script reads universal data and visible feed articles", () => {
-    const script = buildTikTokScript(2);
-
-    expect(script).toContain("webapp.updated-items");
-    expect(script).toContain("buildTikTokItemsFromUniversalData");
-    expect(script).toContain("buildTikTokItemsFromDom");
-    expect(script).not.toContain("Array.from                (");
-    expect(script).toContain(
-      'article[data-e2e="recommend-list-item-container"]',
+  test("TikTok reads hydrated data and respects the requested limit", () => {
+    const entries = JSON.parse(readFixture("tiktok", "universal-items.json"));
+    const result = JSON.parse(
+      vm.runInNewContext(getExtractionScript("tiktok", 1), {
+        window: {
+          __$UNIVERSAL_DATA$__: {
+            __DEFAULT_SCOPE__: { "webapp.updated-items": entries },
+          },
+        },
+        document: { querySelectorAll: () => [] },
+        URL,
+      }),
     );
+    expect(
+      result.items.map(
+        (item: { source_item_id: string }) => item.source_item_id,
+      ),
+    ).toEqual([entries[0].id]);
   });
 
-  test("youtube script preserves regex escapes used by text fallbacks", () => {
-    const script = buildYouTubeScript(2);
-
-    expect(script).toContain(String.raw`/(\d[\d.,KMBmkmb]*\s+views?)/i`);
-    expect(script).toContain(String.raw`/\bSponsored\b/i`);
-    expect(script).not.toContain("/(d[d.,KMBmkmb]*s+views?)/i");
+  test("YouTube filters ads and recovers views and age when metadata nodes are absent", () => {
+    const video = (id: string, innerText: string) => ({
+      innerText,
+      matches: () => true,
+      querySelectorAll: () => [],
+      querySelector: (selector: string) =>
+        selector.includes("#video-title-link")
+          ? {
+              textContent: "Video " + id,
+              getAttribute: (key: string) =>
+                key === "href" ? "/watch?v=" + id : null,
+            }
+          : null,
+    });
+    const cards = [
+      video("ad", "Sponsored 9 views"),
+      video("clip", "Video clip 14.1K views 3 days ago"),
+    ];
+    const result = JSON.parse(
+      vm.runInNewContext(getExtractionScript("youtube", 2), {
+        document: { querySelectorAll: () => cards },
+        URL,
+      }),
+    );
+    expect(result.cards).toMatchObject([
+      {
+        url: "https://www.youtube.com/watch?v=clip",
+        viewText: "14.1K views",
+        publishedText: "3 days ago",
+      },
+    ]);
   });
 
   test("facebook script filters Reels noise blocks while keeping normal posts", () => {
@@ -181,72 +192,41 @@ describe("generated browser extraction scripts", () => {
       "https://www.facebook.com/reelsmith/posts/pfbid02keep",
       "https://www.facebook.com/ada.lovelace/posts/pfbid02ada",
     ]);
-    expect(buildFacebookScript(5)).toContain(String.raw`/^Reels\b/i`);
   });
 
-  test("facebook script reuses parse.ts permalink rules across all url shapes", () => {
-    const script = buildFacebookScript(20);
-    expect(script).toContain("function extractFacebookSourceItemId");
-    expect(script).toContain("function isFacebookPermalinkUrl");
-    expect(script).not.toContain("function isPostPermalink");
+  test("facebook script keeps an external post lookalike out of the permalink", () => {
+    const externalRedirect = runFacebookExtractionScript([
+      {
+        innerText:
+          "Author\nPost linking to an external article through l.facebook.com.",
+        links: [
+          { href: "/author", text: "Author", inHeading: true },
+          {
+            href: "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2Fgroups%2F1%2Fposts%2F2%3Fvia%3Dfacebook.com",
+            text: "External article",
+          },
+          {
+            href: "https://l.facebook.com/l.php?u=javascript%3Aalert(1)",
+            text: "Unsafe link",
+          },
+          { href: "/author/posts/pfbid02ext", text: "1h" },
+        ],
+        messageBlocks: [
+          "Post linking to an external article through l.facebook.com.",
+        ],
+      },
+    ]);
 
-    const cases: Array<[string, boolean]> = [
-      ["https://www.facebook.com/groups/123/", false],
-      ["https://www.facebook.com/groups/123/posts/456/", true],
-      [
-        "https://www.facebook.com/groups/123/permalink/987654321/comment/1",
-        true,
-      ],
-      ["https://www.facebook.com/reel/987654321", true],
-      ["https://www.facebook.com/reel/987654321/share", true],
-      ["https://www.facebook.com/page/videos/555666777/extra", true],
-      [
-        "https://www.facebook.com/joerg.d.fischer/posts/pfbid02Example123/photos",
-        true,
-      ],
-      ["https://www.facebook.com/watch/?v=13579", true],
-      ["https://www.facebook.com/watch", false],
-      ["https://www.facebook.com/photo/?fbid=10237530311591191", true],
-      ["https://www.facebook.com/photo", false],
-      [
-        "https://www.facebook.com/permalink.php?story_fbid=123456789&id=42",
-        true,
-      ],
-      ["https://www.facebook.com/permalink.php?id=42", false],
-      [
-        "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.facebook.com%2Freel%2F987654321%2F",
-        true,
-      ],
-      [
-        "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2Fgroups%2F1%2Fposts%2F2",
-        false,
-      ],
-      [
-        "https://www.facebook.com/plugins/post.php?href=https%3A%2F%2Fwww.facebook.com%2Falexander.etkind%2Fposts%2Fpfbid0TQKi5x",
-        true,
-      ],
-      ["https://www.facebook.com/Groups/123/Posts/456", true],
-      ["https://example.com/groups/123/posts/456", false],
-    ];
-
-    const articles: FacebookStubArticle[] = cases.map(([url], idx) => ({
-      innerText: `Author ${idx}\nSubstantive Facebook post body number ${idx} for permalink parity.`,
-      links: [
-        { href: `/author.${idx}`, text: `Author ${idx}`, inHeading: true },
-        { href: url, text: "Link" },
-      ],
-      messageBlocks: [
-        `Substantive Facebook post body number ${idx} for permalink parity.`,
-      ],
-    }));
-
-    const result = runFacebookExtractionScript(articles, cases.length);
-    expect(result.items).toHaveLength(cases.length);
-
-    for (const [idx, [url, expected]] of cases.entries()) {
-      expect(isFacebookPermalinkUrl(url), url).toBe(expected);
-      expect(result.items[idx]?.url, url).toBe(expected ? url : null);
-    }
+    expect(externalRedirect.items[0]?.url).toBe(
+      "https://www.facebook.com/author/posts/pfbid02ext",
+    );
+    expect(externalRedirect.items[0]?.embedded_links).toEqual([
+      {
+        href: "https://example.com/groups/1/posts/2?via=facebook.com",
+        text: "External article",
+        kind: "link",
+      },
+    ]);
   });
 
   test("facebook script keeps roots with plain author-link fallback and drops noise roots", () => {
@@ -299,12 +279,33 @@ describe("generated browser extraction scripts", () => {
     });
   });
 
-  test("x script can recover avatars from React fiber props", () => {
-    const script = buildXScript(2);
-
-    expect(script).toContain("__reactFiber$");
-    expect(script).toContain("__reactProps$");
-    expect(script).toContain("pbs.twimg.com/profile_images/");
-    expect(script).toContain("memoizedProps");
+  test("X keeps hydrated posts and recovers an avatar before the image loads", () => {
+    const avatar = "https://pbs.twimg.com/profile_images/123/avatar.jpg";
+    function article(handle: string) {
+      return {
+        __reactFiber$test: {
+          memoizedProps: { user: { profile_image_url_https: avatar } },
+        },
+        querySelector: (selector: string) =>
+          selector === "time"
+            ? { closest: () => ({ href: "https://x.com/author/status/91" }) }
+            : null,
+        querySelectorAll: (selector: string) =>
+          selector === 'a[href^="/"]' ? [{ textContent: handle }] : [],
+        innerText: "A useful post",
+      };
+    }
+    const result = JSON.parse(
+      vm.runInNewContext(getExtractionScript("x", 2), {
+        document: { querySelectorAll: () => [article(""), article("@author")] },
+        URL,
+      }),
+    );
+    expect(result.items).toMatchObject([
+      {
+        source_item_id: "91",
+        author: { handle: "@author", profile_image_url: avatar },
+      },
+    ]);
   });
 });

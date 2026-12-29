@@ -2,7 +2,8 @@ import { DEFAULT_SAVE_DIR, loadConfig, getSaveDir } from "./config.ts";
 import { getDocumentSources } from "./document-sources.ts";
 import { loadAllocationFromDb } from "./sqlite-store.ts";
 import { resolveSelectionList } from "./selection.ts";
-import { assertFeedDocument, isPlainObject } from "./item-shape.ts";
+import { isRecord } from "./coerce.ts";
+import { assertFeedDocument } from "./item-shape.ts";
 import type {
   CategoryAssignment,
   FeedAllocation,
@@ -19,7 +20,7 @@ function createEmptyAllocation(source: string | null = null): FeedAllocation {
 function getAllocationItems(
   allocation: FeedAllocation | null | undefined,
 ): FeedAllocation["items"] {
-  return allocation && isPlainObject(allocation.items)
+  return allocation && isRecord(allocation.items)
     ? (allocation.items as FeedAllocation["items"])
     : {};
 }

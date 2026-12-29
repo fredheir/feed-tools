@@ -1,76 +1,113 @@
-import { createBrowserSession } from "./browser.ts";
-import { collectUniqueItems } from "./feed-item-collection.ts";
-import { assertAuthenticatedCapture } from "./source-capture.ts";
+import { createBrowserSession, jitterTimeout } from "./browser.ts";
+import { browserUrlMatchesTarget } from "./browser/session.ts";
+import { collectPage } from "./feed-item-collection.ts";
+import { FEEDS } from "./feed-config.ts";
 import type { FeedSourceName } from "./source-metadata.ts";
+import type { SourceManifest } from "./source-manifest.ts";
 import type {
   BrowserSession,
-  FeedBrowserConfig,
   FeedDocument,
   FeedItem,
+  FeedBrowserConfig,
 } from "./types.ts";
 
-interface BrowserFeedCaptureContext {
-  browser: BrowserSession;
-  limit: number;
-  collectedItems: FeedItem[];
-  collectItems: (
-    items: unknown[],
-    options?: {
-      mapItem?: (item: unknown) => FeedItem | null;
-      shouldInclude?: (item: FeedItem) => boolean;
-    },
-  ) => FeedItem[];
+function matches(value: string, patterns: string[]) {
+  const text = value.toLowerCase();
+  return patterns.some((part) => text.includes(part.toLowerCase()));
 }
 
-interface BrowserFeedCaptureOptions {
-  sourceName: FeedSourceName;
-  limit?: number;
-  browserOptions?: FeedBrowserConfig;
-  createSession?: (browserOptions: FeedBrowserConfig) => BrowserSession;
-  prepareFeed: (browser: BrowserSession) => void | Promise<void>;
-  captureBatch: (context: BrowserFeedCaptureContext) => void | Promise<void>;
+function isBlocked(
+  name: FeedSourceName,
+  browser: BrowserSession,
+  empty = false,
+) {
+  const policy = FEEDS[name];
+  return (
+    matches(browser.getCurrentUrl(), policy.blockedUrlPatterns) ||
+    ((empty || !policy.checkTextOnEmptyOnly) &&
+      matches(browser.snapshotText(["-c"], 5000), policy.blockedTextPatterns))
+  );
 }
 
-async function captureBrowserFeed({
-  sourceName,
-  limit = 12,
-  browserOptions = {},
-  createSession = createBrowserSession,
-  prepareFeed,
-  captureBatch,
-}: BrowserFeedCaptureOptions): Promise<FeedDocument> {
-  const browser = createSession(browserOptions);
-  const collectedItems: FeedItem[] = [];
-  const seen = new Set<string>();
-  const context: BrowserFeedCaptureContext = {
-    browser,
-    limit,
-    collectedItems,
-    collectItems(items, options = {}) {
-      return collectUniqueItems(items, {
-        seen,
-        sourceName,
-        target: collectedItems,
-        ...options,
-      });
-    },
-  };
+function prepareFeed(name: FeedSourceName, browser: BrowserSession) {
+  const feed = FEEDS[name];
+  if (feed.exactUrl) browser.ensureUrl(feed.url);
+  else browser.ensureTab(feed.urlPrefixes, feed.url);
 
-  await prepareFeed(browser);
-  await captureBatch(context);
-  if (collectedItems.length === 0) {
-    await prepareFeed(browser);
-    await captureBatch(context);
+  // A visible public post does not establish access to the signed-in feed.
+  const reuse =
+    feed.reload === "empty" &&
+    browser.evalJson<number>(feed.itemCountExpression) > 0;
+  if (!reuse) {
+    if (feed.reload) browser.reloadCurrentTab();
+    if (name === "youtube" && isBlocked(name, browser)) {
+      for (const tab of browser.listTabs()) {
+        if (!tab.url || !browserUrlMatchesTarget(tab.url, feed.url)) continue;
+        browser.switchToTab(tab.index);
+        browser.tryWaitForFunction(
+          "document.readyState === 'complete'",
+          jitterTimeout(1000, 250),
+        );
+        if (!isBlocked(name, browser)) break;
+      }
+    }
+    for (const expression of feed.readyChecks) {
+      browser.tryWaitForFunction(expression, jitterTimeout(2500, 600));
+    }
+    browser.evalText(feed.scrollTopScript);
   }
-
-  const document: FeedDocument = {
-    schema_version: 1,
-    source: sourceName,
-    captured_at: new Date().toISOString(),
-    items: collectedItems.slice(0, limit),
-  };
-  assertAuthenticatedCapture({ sourceName, browser, document });
-  return document;
+  if (isBlocked(name, browser))
+    throw new Error(
+      `Capture failed for ${name}: blocked page state was detected before extraction`,
+    );
 }
 
-export { captureBrowserFeed };
+export function captureBrowserFeed(
+  adapter: SourceManifest,
+  limit: number,
+  options: FeedBrowserConfig,
+): FeedDocument {
+  const browser = createBrowserSession(options);
+  const { name } = adapter;
+  const feed = FEEDS[name];
+  const seen = new Set<string>();
+  const items: FeedItem[] = [];
+  let script: string | undefined;
+  const metric = feed.scrollMetric ?? feed.itemCountExpression;
+  const maxScrolls =
+    feed.maxScrolls?.(limit) ?? Math.max(4, Math.min(12, limit + 2));
+  const maxStagnant = feed.maxStagnant ?? 3;
+  for (let attempt = 0; attempt < 2 && !items.length; attempt++) {
+    prepareFeed(name, browser);
+    let stagnant = 0;
+    for (let page = 0; page <= maxScrolls; page++) {
+      const raw = adapter.readPage
+        ? adapter.readPage(browser, limit)
+        : browser.evalJson((script ??= adapter.buildExtractionScript(limit)));
+      const fresh = collectPage(adapter, raw, seen).items;
+      items.push(...fresh);
+      if (page > 0) stagnant = fresh.length ? 0 : stagnant + 1;
+      if (
+        items.length >= limit ||
+        page === maxScrolls ||
+        stagnant >= maxStagnant
+      )
+        break;
+      const before = browser.evalJson<number>(metric);
+      if (!Number.isFinite(before))
+        throw new Error(`Invalid ${name} feed measurement`);
+      browser.evalText(feed.scrollDownScript);
+      browser.tryWaitForFunction(`(${metric}) > ${before}`, 3000);
+    }
+  }
+  if (!items.length && isBlocked(name, browser, true))
+    throw new Error(
+      `Capture failed for ${name}: authentication or feed access was not confirmed`,
+    );
+  return {
+    schema_version: 1,
+    source: name,
+    captured_at: new Date().toISOString(),
+    items: items.slice(0, limit),
+  };
+}

@@ -1,412 +1,204 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { captureBrowserFeed } from "../lib/browser-feed-capture.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-  assertFeedUrlAccessible,
-  CaptureAccessError,
-  normalizeDocument,
-  persistCapturedDocument,
-  runSourceCapture,
-} from "../lib/source-capture.ts";
-import { exportDocumentsFromDb, getDatabasePath } from "../lib/sqlite-store.ts";
-import { readFixture, repoRoot } from "./helpers/cli-config.mts";
+import { ingestDocument, runSourceCapture } from "../lib/source-capture.ts";
+import { exportDocumentsFromDb } from "../lib/sqlite-store.ts";
+import { getSourceManifest } from "../sources/manifest.ts";
+import { readFixture } from "./helpers/cli-config.mts";
 
 const tempDirs = [];
+function directory() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "capture-test-"));
+  tempDirs.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of tempDirs.splice(0))
+    fs.rmSync(dir, { recursive: true, force: true });
+});
 
-function fakeBrowserSession(overrides = {}) {
-  return {
-    options: {},
-    run() {
-      return "";
-    },
-    getCurrentUrl() {
-      return "https://example.com/feed";
-    },
-    getTitle() {
-      return "Feed";
-    },
-    listTabs() {
-      return [];
-    },
-    switchToTab() {},
-    openNewTab() {},
-    openPathOrUrl() {},
+let browser;
+vi.mock("../lib/browser.ts", async (load) => ({
+  ...(await load()),
+  createBrowserSession: () => browser,
+  jitterTimeout: () => 0,
+}));
+
+function capture(
+  name,
+  { url = "https://example.org", text = "", ...overrides } = {},
+  limit = 1,
+) {
+  browser = {
+    getCurrentUrl: () => url,
+    snapshotText: () => text,
+    ensureUrl() {},
+    ensureTab() {},
     reloadCurrentTab() {},
+    listTabs: () => [],
+    tryWaitForFunction: () => true,
+    evalText() {},
     waitMilliseconds() {},
-    waitForLoad() {},
-    tryWaitForLoad() {
-      return true;
-    },
-    waitForUrl() {},
-    waitForText() {},
-    tryWaitForText() {
-      return true;
-    },
-    waitForFunction() {},
-    tryWaitForFunction() {
-      return true;
-    },
-    waitForSelector() {},
-    ensureTab() {
-      return "https://example.com/feed";
-    },
-    ensureUrl() {
-      return "https://example.com/feed";
-    },
-    evalJson() {
-      return {};
-    },
-    evalText() {
-      return "";
-    },
-    snapshotText() {
-      return "";
-    },
-    getHtml() {
-      return "";
+    evalJson: () => {
+      throw new Error("Unexpected extraction");
     },
     ...overrides,
   };
+  return captureBrowserFeed(getSourceManifest(name), limit, {});
 }
 
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-describe("runSourceCapture", () => {
-  test("normalizes and persists merged source documents", async () => {
-    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-tools-test-"));
-    tempDirs.push(saveDir);
-    const seenOptions = [];
-
-    const adapter = {
-      name: "demo",
-      async captureDocument(options) {
-        seenOptions.push(options);
-        return {
-          captured_at: "2026-04-03T10:00:00Z",
-          items: [
-            {
-              source_item_id: "42",
-              url: "https://example.com/posts/42",
-              content: { text: "hello world" },
-              author: { handle: "@demo" },
-              stats: { like: "9" },
-            },
-          ],
-        };
+describe("feed access", () => {
+  test.each([
+    ["x", "https://x.com/i/flow/login"],
+    ["facebook", "https://www.facebook.com/checkpoint/123/"],
+    ["instagram", "https://www.instagram.com/accounts/login/"],
+    ["linkedin", "https://www.linkedin.com/authwall"],
+    ["tiktok", "https://www.tiktok.com/captcha"],
+    ["youtube", "https://consent.youtube.com/"],
+    ["bluesky", "https://bsky.app/login"],
+  ])("%s refuses a login redirect before extracting posts", (name, url) => {
+    expect(() => capture(name, { url, evalJson: () => 4 })).toThrow(
+      /before extraction/,
+    );
+  });
+  test.each([
+    ["x", readFixture("access", "x-login.txt")],
+    ["linkedin", readFixture("access", "linkedin-authwall.txt")],
+    ["facebook", "Log in to Facebook"],
+    ["bluesky", "Create account"],
+  ])("%s rejects visible public content behind a login wall", (name, text) => {
+    expect(() => capture(name, { text, evalJson: () => 3 })).toThrow(
+      /before extraction/,
+    );
+  });
+  test("YouTube skips watch tabs during home feed recovery", () => {
+    const home = "https://www.youtube.com/";
+    const tabs = [
+      { index: 1, url: home + "watch?v=wrong" },
+      { index: 2, url: home + "?app=desktop" },
+    ];
+    let active = 0;
+    const result = capture("youtube", {
+      listTabs: () => tabs,
+      switchToTab: (index) => {
+        active = index;
       },
-    };
-
-    const document = await runSourceCapture(adapter, {
-      saveDir,
-      browserOptions: {
-        session: "demo-session",
-        autoConnect: true,
-        profile: "./profiles/demo",
-        statePath: "./state/demo.json",
-        headed: true,
-      },
-    });
-
-    expect(seenOptions).toHaveLength(1);
-    expect(seenOptions[0]).toMatchObject({
-      limit: 12,
-      browserOptions: {
-        session: "demo-session",
-        autoConnect: true,
-        profile: path.join(repoRoot, "profiles/demo"),
-        statePath: path.join(repoRoot, "state/demo.json"),
-        headed: true,
-      },
-    });
-
-    expect(document.source).toBe("demo");
-    expect(document.items).toHaveLength(1);
-    expect(document.items[0]).toMatchObject({
-      id: "demo:42",
-      source: "demo",
-      source_item_id: "42",
-      index: 1,
-      content: { text: "hello world" },
-      stats: { like: "9" },
-      first_seen_at: "2026-04-03T10:00:00Z",
-      last_seen_at: "2026-04-03T10:00:00Z",
-      capture_count: 1,
-    });
-    expect(document.items[0]).not.toHaveProperty("text");
-    expect(document.items[0]).not.toHaveProperty("profile_image_url");
-    expect(document.items[0]).not.toHaveProperty("embedded_media");
-    expect(document.items[0]).not.toHaveProperty("preview_cards");
-
-    const currentPath = path.join(saveDir, "demo", "current.json");
-    expect(fs.existsSync(currentPath)).toBe(true);
-    const persisted = JSON.parse(fs.readFileSync(currentPath, "utf8"));
-    expect(persisted.items[0].id).toBe("demo:42");
-
-    const dbPath = getDatabasePath(saveDir);
-    expect(fs.existsSync(dbPath)).toBe(true);
-
-    const exported = exportDocumentsFromDb(saveDir, { sources: ["demo"] });
-    expect(exported).toEqual(document);
-  });
-
-  test("fails closed when a source extracts zero items", async () => {
-    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-tools-test-"));
-    tempDirs.push(saveDir);
-
-    await expect(
-      runSourceCapture(
-        {
-          name: "demo",
-          async captureDocument() {
-            return {
-              schema_version: 1,
-              source: "demo",
-              captured_at: "2026-04-03T10:00:00Z",
-              items: [],
-            };
+      snapshotText: () => (active ? "All" : "Turn on history"),
+      evalJson: () => ({
+        cards: [
+          {
+            kind: "video",
+            title: "Example",
+            url: home + "watch?v=clip" + active,
           },
-        },
-        { saveDir },
-      ),
-    ).rejects.toThrow(/no items were extracted/);
-  });
-
-  test("raises a capture access error when a protected feed resolves to login chrome", () => {
-    expect(() =>
-      assertAuthenticatedCapture(
-        {
-          sourceName: "x",
-          browser: {
-            getCurrentUrl() {
-              return "https://x.com/i/flow/login";
-            },
-            snapshotText() {
-              return "Log in to continue";
-            },
-          },
-          document: { items: [] },
-        },
-        {
-          blockedUrlPatterns: [/\/i\/flow\/login/i],
-          blockedTextPatterns: [/\blog in\b/i],
-        },
-      ),
-    ).toThrow(CaptureAccessError);
-  });
-
-  test("raises a capture access error when a blocked page is detected before extraction", () => {
-    expect(() =>
-      assertFeedPageAccessible(
-        {
-          sourceName: "linkedin",
-          browser: {
-            getCurrentUrl() {
-              return "https://www.linkedin.com/authwall";
-            },
-            snapshotText() {
-              return "Join now";
-            },
-          },
-        },
-        {
-          blockedUrlPatterns: [/\/authwall/i],
-          blockedTextPatterns: [/\bjoin now\b/i],
-        },
-      ),
-    ).toThrow(CaptureAccessError);
-  });
-
-  test("flags an x login-wall snapshot using the canonical source policy", () => {
-    const snapshot = readFixture("access", "x-login.txt");
-
-    expect(() =>
-      assertAuthenticatedCapture({
-        sourceName: "x",
-        browser: {
-          getCurrentUrl() {
-            return "https://x.com/i/flow/login";
-          },
-          snapshotText() {
-            return snapshot;
-          },
-        },
-        document: { items: [] },
+        ],
       }),
-    ).toThrow(CaptureAccessError);
+    });
+    expect(result.items[0].source_item_id).toBe("clip2");
   });
-
-  test("flags an instagram login page using the canonical source policy", () => {
+  test("a TikTok login invitation may coexist with usable public posts", () => {
+    const post = { source_item_id: "clip", content: { text: "hello" } };
+    expect(
+      capture("tiktok", { text: "Log in", evalJson: () => ({ items: [post] }) })
+        .items[0].id,
+    ).toBe("tiktok:clip");
     expect(() =>
-      assertFeedUrlAccessible({
-        sourceName: "instagram",
-        browser: {
-          getCurrentUrl() {
-            return "https://www.instagram.com/accounts/login/";
-          },
-          snapshotText() {
-            return "";
-          },
-        },
+      capture("tiktok", {
+        text: "Log in",
+        evalJson: (script) =>
+          script.includes("JSON.stringify") ? { items: [] } : 0,
       }),
-    ).toThrow(CaptureAccessError);
-  });
-
-  test("flags a linkedin authwall snapshot using the canonical source policy", () => {
-    const snapshot = readFixture("access", "linkedin-authwall.txt");
-
-    expect(() =>
-      assertFeedPageAccessible({
-        sourceName: "linkedin",
-        browser: {
-          getCurrentUrl() {
-            return "https://www.linkedin.com/authwall";
-          },
-          snapshotText() {
-            return snapshot;
-          },
-        },
-      }),
-    ).toThrow(CaptureAccessError);
-  });
-
-  test("rejects a document whose declared source does not match the capture boundary", () => {
-    expect(() =>
-      normalizeDocument(
-        {
-          schema_version: 1,
-          source: "linkedin",
-          captured_at: "2026-04-18T10:00:00Z",
-          items: [],
-        },
-        "x",
-      ),
-    ).toThrow(/document source must match source "x"/);
-  });
-
-  test("rejects persistence of documents that were not standardized at the boundary", async () => {
-    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-tools-test-"));
-    tempDirs.push(saveDir);
-
-    await expect(
-      persistCapturedDocument(
-        {
-          schema_version: 1,
-          source: "x",
-          captured_at: null,
-          items: [],
-        },
-        {
-          sourceName: "x",
-          assetsDir: "",
-          saveDir,
-        },
-      ),
-    ).rejects.toThrow(/captured_at must be a non-empty string/);
+    ).toThrow(/access was not confirmed/);
   });
 });
 
-describe("captureBrowserFeed", () => {
-  test("assembles a limited document from collected batches", async () => {
-    const browser = fakeBrowserSession();
-    const prepareCalls = [];
-
-    const document = await captureBrowserFeed({
-      sourceName: "demo",
-      limit: 2,
-      createSession(options) {
-        expect(options).toEqual({ session: "demo" });
-        return browser;
+describe("feed capture", () => {
+  test("retries an empty feed, deduplicates scrolling pages and stops at the limit", () => {
+    const pages = [[], [], [], [], ["one"], ["one", "two", "three"]];
+    const result = capture(
+      "tiktok",
+      {
+        evalJson: (script) =>
+          script.includes("JSON.stringify")
+            ? {
+                items: pages
+                  .shift()
+                  .map((source_item_id) => ({ source_item_id })),
+              }
+            : 1,
       },
-      browserOptions: { session: "demo" },
-      prepareFeed(session) {
-        expect(session).toBe(browser);
-        prepareCalls.push("prepare");
-      },
-      captureBatch({ collectItems }) {
-        collectItems([
-          { source: "demo", source_item_id: "a", index: 1 },
-          { source: "demo", source_item_id: "b", index: 2 },
-          { source: "demo", source_item_id: "c", index: 3 },
-        ]);
-      },
-    });
-
-    expect(prepareCalls).toEqual(["prepare"]);
-    expect(document).toMatchObject({
-      schema_version: 1,
-      source: "demo",
-      items: [
-        { source_item_id: "a", index: 1 },
-        { source_item_id: "b", index: 2 },
-      ],
-    });
-    expect(document.captured_at).toEqual(expect.any(String));
-  });
-
-  test("re-prepares and retries once when the first batch is empty", async () => {
-    let captureCalls = 0;
-    const prepareCalls = [];
-
-    const document = await captureBrowserFeed({
-      sourceName: "demo",
-      createSession: () => fakeBrowserSession(),
-      prepareFeed() {
-        prepareCalls.push("prepare");
-      },
-      captureBatch({ collectItems }) {
-        captureCalls += 1;
-        if (captureCalls === 2) {
-          collectItems([{ source: "demo", source_item_id: "retry", index: 1 }]);
-        }
-      },
-    });
-
-    expect(prepareCalls).toEqual(["prepare", "prepare"]);
-    expect(captureCalls).toBe(2);
-    expect(document.items).toHaveLength(1);
-    expect(document.items[0].source_item_id).toBe("retry");
-  });
-
-  test("dedupes across batches", async () => {
-    const document = await captureBrowserFeed({
-      sourceName: "x",
-      createSession: () => fakeBrowserSession(),
-      prepareFeed() {},
-      captureBatch({ collectItems }) {
-        collectItems([
-          { source: "x", source_item_id: "same", index: 1 },
-          { source: "x", source_item_id: "same", index: 2 },
-        ]);
-        collectItems([{ source: "x", source_item_id: "next", index: 3 }]);
-      },
-    });
-
-    expect(document.items.map((item) => item.source_item_id)).toEqual([
-      "same",
-      "next",
+      2,
+    );
+    expect(result.items.map((item) => item.id)).toEqual([
+      "tiktok:one",
+      "tiktok:two",
     ]);
   });
-
-  test("enforces post-capture access check when extraction is empty, including tiktok", async () => {
+  test("X waits for a better batch without relying on optional diagnostics", () => {
+    const batches = [[1], [1, 2]];
+    const result = capture(
+      "x",
+      {
+        evalJson: () => ({
+          items: batches.shift().map((id) => ({ source_item_id: String(id) })),
+        }),
+      },
+      2,
+    );
+    expect(result.items.map((item) => item.id)).toEqual(["x:1", "x:2"]);
+  });
+  test("converting YouTube cards cannot hide an unsupported schema", async () => {
+    const saveDir = directory();
     await expect(
-      captureBrowserFeed({
-        sourceName: "tiktok",
-        createSession: () =>
-          fakeBrowserSession({
-            getCurrentUrl: () => "https://www.tiktok.com/",
-            snapshotText: () => "Verify captcha to continue",
-          }),
-        prepareFeed() {},
-        captureBatch() {},
-      }),
-    ).rejects.toThrow(CaptureAccessError);
+      ingestDocument(
+        getSourceManifest("youtube"),
+        { cards: [{ title: "Clip", url: "/watch?v=id" }], schema_version: 2 },
+        { assetsDir: "", saveDir },
+      ),
+    ).rejects.toThrow(/schema_version must be 1/);
+    expect(fs.readdirSync(saveDir)).toEqual([]);
+  });
+  test("a source mismatch or empty extraction cannot replace saved data", async () => {
+    const saveDir = directory();
+    const source = getSourceManifest("x");
+    const options = { saveDir, assetsDir: "" };
+    const item = { source_item_id: "42", content: { text: "hello world" } };
+    const saved = await ingestDocument(
+      source,
+      { items: [item, item] },
+      options,
+    );
+    expect(saved.items).toMatchObject([{ id: "x:42", capture_count: 1 }]);
+    await expect(
+      ingestDocument(source, { source: "linkedin", items: [item] }, options),
+    ).rejects.toThrow(/must match source/);
+    await expect(
+      ingestDocument(
+        source,
+        { items: [{ ...item, source: "linkedin" }] },
+        options,
+      ),
+    ).rejects.toThrow(/must match source/);
+    browser = {
+      ensureTab() {},
+      getCurrentUrl: () => "https://x.com/home",
+      snapshotText: () => "",
+      tryWaitForFunction() {},
+      evalText() {},
+      waitMilliseconds() {},
+      evalJson: (script) =>
+        script.includes("JSON.stringify") ? { items: [] } : 0,
+    };
+    await expect(runSourceCapture(source, options)).rejects.toThrow(
+      /no items were extracted/,
+    );
+    expect(exportDocumentsFromDb(saveDir, { sources: ["x"] })).toEqual(saved);
+    expect(
+      JSON.parse(
+        fs.readFileSync(path.join(saveDir, "x", "current.json"), "utf8"),
+      ).items,
+    ).toMatchObject([{ id: "x:42" }]);
   });
 });

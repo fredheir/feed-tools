@@ -23,62 +23,6 @@ type FacebookScoredCandidate = {
   cards?: unknown[] | null;
 };
 
-function extractFacebookSourceItemId(
-  url: string | null | undefined,
-): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url, "https://www.facebook.com");
-    const host = parsed.hostname.replace(/^www\./, "");
-
-    if (host === "l.facebook.com") {
-      const redirected = parsed.searchParams.get("u");
-      return redirected ? extractFacebookSourceItemId(redirected) : null;
-    }
-
-    if (
-      host === "facebook.com" &&
-      parsed.pathname.toLowerCase() === "/plugins/post.php"
-    ) {
-      const wrappedHref = parsed.searchParams.get("href");
-      return wrappedHref ? extractFacebookSourceItemId(wrappedHref) : null;
-    }
-
-    if (host !== "facebook.com" && !host.endsWith(".facebook.com")) {
-      return null;
-    }
-
-    const path = parsed.pathname.replace(/\/+$/, "");
-    const lowerPath = path.toLowerCase();
-    let match = path.match(/\/groups\/[^/]+\/(?:posts|permalink)\/([^/?#]+)/i);
-    if (match) return `groups:${match[1]}`;
-
-    match = path.match(/\/reel\/(\d+)/i);
-    if (match) return `reel:${match[1]}`;
-
-    const watchId = parsed.searchParams.get("v");
-    if (lowerPath === "/watch" && watchId) return `watch:${watchId}`;
-
-    match = path.match(/\/videos\/(\d+)/i);
-    if (match) return `video:${match[1]}`;
-
-    match = path.match(/\/([^/]+)\/posts\/([^/?#]+)/i);
-    if (match) return `posts:${match[2]}`;
-
-    const photoId = parsed.searchParams.get("fbid");
-    if (lowerPath === "/photo" && photoId) return `photo:${photoId}`;
-
-    const storyId = parsed.searchParams.get("story_fbid");
-    if (lowerPath === "/permalink.php" && storyId) {
-      return `permalink:${storyId}`;
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 function extractHrefFromHtml(html: string): string | null {
   const source = String(html || "");
   const href =
@@ -88,14 +32,10 @@ function extractHrefFromHtml(html: string): string | null {
   return href ? href.replace(/&amp;/g, "&") : null;
 }
 
-function isFacebookPermalinkUrl(url: string | null | undefined): boolean {
-  return Boolean(extractFacebookSourceItemId(url));
-}
-
-function scoreFacebookItemQuality(item: FacebookScoredCandidate): number {
+function isFacebookItemWorthKeeping(item: FacebookScoredCandidate): boolean {
+  if (item.source_item_id) return true;
   const text = String(item?.content?.text || "").trim();
   const author = String(item?.author?.handle || "").trim();
-  const sourceItemId = String(item?.source_item_id || "").trim();
   const stats = item?.stats || {};
   const engagementSignals = [
     stats.reply,
@@ -105,7 +45,6 @@ function scoreFacebookItemQuality(item: FacebookScoredCandidate): number {
   ].filter(Boolean).length;
   let score = 0;
 
-  if (sourceItemId) score += 4;
   if (author) score += 2;
   if (text.length >= 80) score += 3;
   else if (text.length >= 30) score += 1;
@@ -118,17 +57,9 @@ function scoreFacebookItemQuality(item: FacebookScoredCandidate): number {
   if (/suggested for you/i.test(text)) score -= 3;
   if (/create story/i.test(text)) score -= 3;
   if (/write a comment/i.test(text)) score -= 1;
-  if (text.length < 20 && !sourceItemId) score -= 2;
+  if (text.length < 20) score -= 2;
 
-  return score;
-}
-
-function isFacebookItemWorthKeeping(
-  item: FacebookScoredCandidate | null | undefined,
-): boolean {
-  if (!item) return false;
-  if (item.source_item_id) return true;
-  return scoreFacebookItemQuality(item) >= 4;
+  return score >= 4;
 }
 
 function parseSnapshotLine(rawLine: string): FacebookSnapshotLine | null {
@@ -270,13 +201,10 @@ export {
   cleanBodyText,
   extractCardFromLabel,
   extractHrefFromHtml,
-  extractFacebookSourceItemId,
   extractImageSrcFromHtml,
   isAgeLabel,
-  isFacebookPermalinkUrl,
   isFacebookItemWorthKeeping,
   isFacebookStopHeading,
   isNoiseStaticText,
   parseSnapshotLine,
-  scoreFacebookItemQuality,
 };

@@ -20,9 +20,6 @@ interface BrowserTab {
 }
 
 interface BrowserSessionDeps {
-  normalizeBrowserOptions: (
-    options?: FeedBrowserConfig,
-  ) => NormalizedBrowserOptions;
   runAgentBrowser: (
     commandArgs: string[],
     options?: FeedBrowserConfig & { commandTimeoutMs?: number },
@@ -223,25 +220,17 @@ function toBrowserTarget(target: string): string {
 }
 
 function createBrowserSession(
-  { normalizeBrowserOptions, runAgentBrowser }: BrowserSessionDeps,
-  options: FeedBrowserConfig = {},
+  { runAgentBrowser }: BrowserSessionDeps,
+  browserOptions: NormalizedBrowserOptions,
 ): BrowserSession {
-  const browserOptions = normalizeBrowserOptions(options);
-
   function run(
     commandArgs: string[],
     commandOptions: FeedBrowserConfig & { commandTimeoutMs?: number } = {},
   ): string {
-    const mergedOptions = {
+    return runAgentBrowser(commandArgs, {
       ...browserOptions,
       ...commandOptions,
-    };
-    return runAgentBrowser(
-      commandArgs,
-      mergedOptions as FeedBrowserConfig & {
-        commandTimeoutMs?: number;
-      },
-    );
+    });
   }
 
   function getCurrentUrl(): string {

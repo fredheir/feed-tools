@@ -1,11 +1,10 @@
 import type { FeedSourceName } from "./source-metadata.ts";
-import type { CaptureAdapter, FeedDocument } from "./types.ts";
+import type { BrowserSession, FeedItem } from "./types.ts";
 
 export interface SourceManifest {
   name: FeedSourceName;
-  capture: CaptureAdapter;
-  cic: {
-    buildExtractionScript: (limit: number) => string;
-    preNormalize?: (raw: unknown) => FeedDocument;
-  };
+  buildExtractionScript: (limit: number) => string;
+  readPage?: (browser: BrowserSession, limit: number) => unknown;
+  readItems?: (raw: Record<string, unknown>) => unknown[];
+  shouldInclude?: (item: FeedItem) => boolean;
 }
