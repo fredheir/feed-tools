@@ -165,11 +165,15 @@ readVersion()
 	  })
 	  .finally(() => clearTimeout(timeout));
 `;
-  return execFileSync(process.execPath, ["-e", script, url, "2000"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: CDP_PROBE_TIMEOUT_MS + 1000,
-  });
+  return execFileSync(
+    process.execPath,
+    ["-e", script, url, String(CDP_PROBE_TIMEOUT_MS)],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: CDP_PROBE_TIMEOUT_MS + 1000,
+    },
+  );
 }
 
 type CdpProbeResult =
@@ -177,7 +181,6 @@ type CdpProbeResult =
   | {
       ok: false;
       urls: string[];
-      failures: string[];
       invalids: Array<{ url: string; detail: string }>;
     };
 
@@ -189,7 +192,6 @@ function cdpValueForVersionUrl(input: string, url: string): string {
 
 export function probeCdpEndpoint(cdp: string): CdpProbeResult {
   const urls = getCdpVersionUrls(cdp);
-  const failures: string[] = [];
   const invalids: Array<{ url: string; detail: string }> = [];
 
   for (const url of urls) {
@@ -197,7 +199,6 @@ export function probeCdpEndpoint(cdp: string): CdpProbeResult {
     try {
       output = readCdpVersionPayload(url);
     } catch {
-      failures.push(url);
       continue;
     }
 
@@ -223,7 +224,7 @@ export function probeCdpEndpoint(cdp: string): CdpProbeResult {
     }
   }
 
-  return { ok: false, urls, failures, invalids };
+  return { ok: false, urls, invalids };
 }
 
 function assertCdpProbe(cdp: string): Extract<CdpProbeResult, { ok: true }> {
@@ -235,7 +236,7 @@ function assertCdpProbe(cdp: string): Extract<CdpProbeResult, { ok: true }> {
     );
   }
   throw new Error(
-    `CDP endpoint ${cdp} did not respond at ${probe.failures.join(", ")}. If port ${cdp} is owned by Codex Desktop or another embedded browser, launch a dedicated Chrome profile on another port such as 9223 and set capture.browser.cdp to that port.`,
+    `CDP endpoint ${cdp} did not respond at ${probe.urls.join(", ")}. If port ${cdp} is owned by Codex Desktop or another embedded browser, launch a dedicated Chrome profile on another port such as 9223 and set capture.browser.cdp to that port.`,
   );
 }
 

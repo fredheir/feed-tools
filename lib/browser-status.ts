@@ -27,22 +27,15 @@ export function getBrowserStatus(cdp?: string): BrowserStatusResult {
       detail: `${browser} at ${probe.versionUrl}`,
     };
   }
-  if (probe.invalids.length > 0) {
-    return {
-      ok: false,
-      cdp: value,
-      versionUrl: probe.urls[0] || null,
-      browser: null,
-      webSocketDebuggerUrlPresent: false,
-      detail: probe.invalids.map((item) => item.detail).join("; "),
-    };
-  }
+  const { invalids, urls } = probe;
   return {
     ok: false,
     cdp: value,
-    versionUrl: null,
+    versionUrl: invalids[0]?.url ?? null,
     browser: null,
     webSocketDebuggerUrlPresent: false,
-    detail: `${probe.failures.join(", ")} are not usable CDP endpoints`,
+    detail: invalids.length
+      ? invalids.map((item) => item.detail).join("; ")
+      : `${urls.join(", ")} are not usable CDP endpoints`,
   };
 }

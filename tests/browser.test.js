@@ -99,98 +99,62 @@ describe("buildAgentBrowserArgs", () => {
     ]);
   });
 
-  test.each(["Chrome/156.0.8078.4", "unknown", "Chrome/156.0.8078.73"])(
-    "checks and pins the auto-connected browser for the session (%s)",
-    (version) => {
-      const endpoint = "ws://127.0.0.1:49222/devtools/browser/fixture";
-      const calls = [];
-      const exec = vi
-        .spyOn(childProcess, "execFileSync")
-        .mockImplementation((command, args) => {
-          if (command === process.execPath) {
-            calls.push("version");
-            return JSON.stringify({
-              Browser: version,
-              webSocketDebuggerUrl: endpoint,
-            });
-          }
-          calls.push(args);
-          if (args.includes("cdp-url")) return endpoint;
-          return "https://existing.example.test/";
-        });
-      syncBuiltinESMExports();
-      try {
-        const session = createBrowserSession();
-        if (version === "Chrome/156.0.8078.73") {
-          session.openNewTab("https://new.example.test/");
-          session.snapshotText();
-          session.getHtml("@e1");
-          expect(calls).toEqual([
-            ["--auto-connect", "get", "url"],
-            ["--auto-connect", "get", "cdp-url"],
-            "version",
-            ["--cdp", endpoint, "tab", "new", "https://new.example.test/"],
-            "version",
-            ["--cdp", endpoint, "snapshot", "-c"],
-            "version",
-            ["--cdp", endpoint, "get", "html", "@e1"],
-          ]);
-        } else {
-          expect(() => session.openNewTab("https://new.example.test/")).toThrow(
-            /Update Chrome/,
-          );
-          expect(
-            calls.filter((args) => Array.isArray(args) && args.includes("new")),
-          ).toEqual([]);
-        }
-        expect(calls).toContain("version");
-      } finally {
-        exec.mockRestore();
+  describe.each([undefined, "9222"])("CDP %s", (cdp) => {
+    test.each(["Chrome/156.0.8078.4", "unknown", "Chrome/156.0.8078.73"])(
+      "probes once per command and enforces the Chrome version (%s)",
+      (version) => {
+        const endpoint = "ws://127.0.0.1:49222/devtools/browser/fixture";
+        const calls = [];
+        const exec = vi
+          .spyOn(childProcess, "execFileSync")
+          .mockImplementation((command, args) => {
+            if (command === process.execPath) {
+              calls.push("version");
+              return JSON.stringify({
+                Browser: version,
+                webSocketDebuggerUrl: endpoint,
+              });
+            }
+            calls.push(args);
+            if (args.includes("cdp-url")) return endpoint;
+            return "https://existing.example.test/";
+          });
         syncBuiltinESMExports();
-      }
-    },
-  );
-
-  test.each(["Chrome/156.0.8078.4", "unknown", "Chrome/156.0.8078.73"])(
-    "probes explicit CDP version once per command and enforces Chrome version (%s)",
-    (version) => {
-      const calls = [];
-      const exec = vi
-        .spyOn(childProcess, "execFileSync")
-        .mockImplementation((command, args) => {
-          if (command === process.execPath) {
-            calls.push("version");
-            return JSON.stringify({
-              Browser: version,
-              webSocketDebuggerUrl:
-                "ws://127.0.0.1:9222/devtools/browser/fixture",
-            });
+        try {
+          const session = createBrowserSession({ cdp });
+          const target = cdp ?? endpoint;
+          const discovery = cdp
+            ? []
+            : [
+                ["--auto-connect", "get", "url"],
+                ["--auto-connect", "get", "cdp-url"],
+              ];
+          if (version === "Chrome/156.0.8078.73") {
+            session.openNewTab("https://new.example.test/");
+            session.snapshotText();
+            session.getHtml("@e1");
+            expect(calls).toEqual([
+              ...discovery,
+              "version",
+              ["--cdp", target, "tab", "new", "https://new.example.test/"],
+              "version",
+              ["--cdp", target, "snapshot", "-c"],
+              "version",
+              ["--cdp", target, "get", "html", "@e1"],
+            ]);
+          } else {
+            expect(() =>
+              session.openNewTab("https://new.example.test/"),
+            ).toThrow(/Update Chrome/);
+            expect(calls).toEqual([...discovery, "version"]);
           }
-          calls.push(args);
-          return "ok";
-        });
-      syncBuiltinESMExports();
-      try {
-        const session = createBrowserSession({ cdp: "9222" });
-        if (version === "Chrome/156.0.8078.73") {
-          session.snapshotText();
-          session.getHtml("@e1");
-          expect(calls).toEqual([
-            "version",
-            ["--cdp", "9222", "snapshot", "-c"],
-            "version",
-            ["--cdp", "9222", "get", "html", "@e1"],
-          ]);
-        } else {
-          expect(() => session.snapshotText()).toThrow(/Update Chrome/);
-          expect(calls).toEqual(["version"]);
+        } finally {
+          exec.mockRestore();
+          syncBuiltinESMExports();
         }
-      } finally {
-        exec.mockRestore();
-        syncBuiltinESMExports();
-      }
-    },
-  );
+      },
+    );
+  });
 
   test("treats cdp as mutually exclusive with headed and auto-connect", () => {
     const args = buildAgentBrowserArgs(
