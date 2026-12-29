@@ -106,28 +106,14 @@ function hashUrl(url: string): string {
   return crypto.createHash("sha1").update(url).digest("hex").slice(0, 12);
 }
 
-function shouldUseYtDlpForVideo(item: FeedItem, media: FeedMedia): boolean {
-  if (media?.media_kind !== "video") return false;
-  if (media?.download_video === false) return false;
-  return Boolean(resolveVideoUrl(item, media));
-}
-
 function shouldUseCookiesForVideo(item: FeedItem): boolean {
   return item?.source === "x" || item?.source === "instagram";
 }
 
-type VideoProbeResult =
-  | { ok: true; codec: string }
-  | { ok: false; reason: string };
-
-type BrowserPlayableVideoResult =
-  | { ok: true; filePath: string }
-  | { ok: false; reason: string };
-
-function probeVideoCodec(filePath: string): VideoProbeResult {
+function probeVideoCodec(filePath: string): string | null {
   const ffprobe = getFfprobeCommand();
   if (!ffprobe) {
-    return { ok: false, reason: "ffprobe is unavailable" };
+    throw new Error("ffprobe is unavailable");
   }
   try {
     const output = childProcess.execFileSync(
@@ -153,48 +139,35 @@ function probeVideoCodec(filePath: string): VideoProbeResult {
     const parsed = JSON.parse(output) as {
       streams?: Array<{ codec_name?: string }>;
     };
+    if (Array.isArray(parsed.streams) && parsed.streams.length === 0)
+      return null;
     const codec = parsed.streams?.[0]?.codec_name;
-    if (!codec) {
-      return {
-        ok: false,
-        reason: `ffprobe returned no video codec for ${filePath}`,
-      };
-    }
-    return { ok: true, codec };
+    if (typeof codec !== "string" || !codec)
+      throw new Error("Missing video codec");
+    return codec;
   } catch (error) {
-    if (!(error instanceof Error)) {
-      throw error;
-    }
-    return {
-      ok: false,
-      reason: `ffprobe failed for ${filePath}: ${error.message}`,
-    };
+    if (!(error instanceof Error)) throw error;
+    throw new Error(`ffprobe failed for ${filePath}: ${error.message}`, {
+      cause: error,
+    });
   }
 }
 
 function ensureBrowserPlayableVideo(
   filePath: string,
-  probed: VideoProbeResult = probeVideoCodec(filePath),
-): BrowserPlayableVideoResult {
-  if (!probed.ok) {
-    return { ok: false, reason: probed.reason };
-  }
-  if (["h264", "vp8", "vp9"].includes(probed.codec)) {
-    return { ok: true, filePath };
-  }
-
+  codec = probeVideoCodec(filePath),
+): string {
+  if (codec === null) throw new Error(`No video stream in ${filePath}`);
+  if (["h264", "vp8", "vp9"].includes(codec)) return filePath;
   const ffmpeg = getFfmpegCommand();
   if (!ffmpeg) {
-    return {
-      ok: false,
-      reason: `ffmpeg is unavailable for transcoding codec ${probed.codec}`,
-    };
+    throw new Error(`ffmpeg is unavailable for transcoding codec ${codec}`);
   }
 
   const parsed = path.parse(filePath);
   const target = path.join(parsed.dir, `${parsed.name}-browser.mp4`);
   if (fs.existsSync(target)) {
-    return { ok: true, filePath: target };
+    return target;
   }
 
   try {
@@ -229,23 +202,19 @@ function ensureBrowserPlayableVideo(
     if (!(error instanceof Error)) {
       throw error;
     }
-    return {
-      ok: false,
-      reason: `ffmpeg failed to transcode ${filePath}: ${error.message}`,
-    };
+    throw new Error(
+      `ffmpeg failed to transcode ${filePath}: ${error.message}`,
+      { cause: error },
+    );
   }
-  return { ok: true, filePath: target };
-}
-
-function removeStaleVideoDownload(pathToRemove: string): void {
-  fs.rmSync(pathToRemove, { force: true });
+  return target;
 }
 
 function findReusableVideoDownload(
   assetsDir: string,
   prefix: string,
   hash: string,
-): { filePath: string; probe: VideoProbeResult } | null {
+): string | null {
   const needle = `${prefix}-${hash}.`;
   const candidates = fs
     .readdirSync(assetsDir)
@@ -254,12 +223,9 @@ function findReusableVideoDownload(
     .sort((left, right) => left.localeCompare(right));
 
   for (const candidate of candidates) {
-    const probe = probeVideoCodec(candidate);
-    if (!probe.ok && probe.reason.includes("no video codec")) {
-      removeStaleVideoDownload(candidate);
-      continue;
-    }
-    return { filePath: candidate, probe };
+    const codec = probeVideoCodec(candidate);
+    if (codec !== null) return ensureBrowserPlayableVideo(candidate, codec);
+    fs.rmSync(candidate, { force: true });
   }
   return null;
 }
@@ -270,25 +236,17 @@ async function downloadMediaVideo(
   assetsDir: string,
   existingFiles: string[],
 ): Promise<string | null> {
-  if (media?.media_kind !== "video") return null;
-
-  if (shouldUseYtDlpForVideo(item, media)) {
-    const videoUrl = resolveVideoUrl(item, media);
-    if (!videoUrl) {
-      throw new Error("Video capture expected a resolvable source URL");
-    }
+  const videoUrl = resolveVideoUrl(item, media);
+  if (videoUrl) {
     const prefix = `video-${item.index}`;
     const hash = hashUrl(videoUrl);
     const existing = findReusableVideoDownload(assetsDir, prefix, hash);
-    const preparedVideo = existing
-      ? ensureBrowserPlayableVideo(existing.filePath, existing.probe)
-      : ensureBrowserPlayableVideo(
-          downloadVideoWithYtDlp(videoUrl, prefix, hash, assetsDir, {
-            useCookies: shouldUseCookiesForVideo(item),
-          }),
-        );
-    if (preparedVideo.ok) return preparedVideo.filePath;
-    throw new Error(preparedVideo.reason);
+    if (existing) return existing;
+    return ensureBrowserPlayableVideo(
+      downloadVideoWithYtDlp(videoUrl, prefix, hash, assetsDir, {
+        useCookies: shouldUseCookiesForVideo(item),
+      }),
+    );
   }
 
   const directVideoSrc = media?.video_src;
@@ -304,9 +262,7 @@ async function downloadMediaVideo(
         `Failed to download direct video asset for ${directVideoSrc}`,
       );
     }
-    const preparedVideo = ensureBrowserPlayableVideo(downloaded);
-    if (preparedVideo.ok) return preparedVideo.filePath;
-    throw new Error(preparedVideo.reason);
+    return ensureBrowserPlayableVideo(downloaded);
   }
   return null;
 }

@@ -511,7 +511,16 @@ describe("downloadDocumentAssets", () => {
     expect(fs.existsSync(downloadedVideo)).toBe(true);
   });
 
-  test("probes cached videos once and fails closed when ffprobe execution fails", async () => {
+  test.each([
+    [
+      "an inspection error",
+      () => {
+        throw new Error("no video codec in diagnostic");
+      },
+    ],
+    ["an absent stream list", () => "{}"],
+    ["an unidentified stream", () => '{"streams":[{}]}'],
+  ])("preserves a cached video on %s", async (_, probe) => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
     prependFakeBin(["yt-dlp", "ffprobe"]);
@@ -526,7 +535,7 @@ describe("downloadDocumentAssets", () => {
       .spyOn(childProcess, "execFileSync")
       .mockImplementation((command) => {
         if (command === "ffprobe") {
-          throw new Error("spawnSync ffprobe ENOENT");
+          return probe();
         }
         return `${downloadedVideo}\n`;
       });
