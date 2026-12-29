@@ -19,8 +19,15 @@ const tempDirs = [];
 
 function fakeBrowserSession(overrides = {}) {
   return {
+    options: {},
+    run() {
+      return "";
+    },
     getCurrentUrl() {
       return "https://example.com/feed";
+    },
+    getTitle() {
+      return "Feed";
     },
     listTabs() {
       return [];
@@ -30,10 +37,20 @@ function fakeBrowserSession(overrides = {}) {
     openPathOrUrl() {},
     reloadCurrentTab() {},
     waitMilliseconds() {},
+    waitForLoad() {},
+    tryWaitForLoad() {
+      return true;
+    },
+    waitForUrl() {},
+    waitForText() {},
+    tryWaitForText() {
+      return true;
+    },
     waitForFunction() {},
     tryWaitForFunction() {
       return true;
     },
+    waitForSelector() {},
     ensureTab() {
       return "https://example.com/feed";
     },
@@ -162,6 +179,51 @@ describe("runSourceCapture", () => {
     ).rejects.toThrow(/no items were extracted/);
   });
 
+  test("raises a capture access error when a protected feed resolves to login chrome", () => {
+    expect(() =>
+      assertAuthenticatedCapture(
+        {
+          sourceName: "x",
+          browser: {
+            getCurrentUrl() {
+              return "https://x.com/i/flow/login";
+            },
+            snapshotText() {
+              return "Log in to continue";
+            },
+          },
+          document: { items: [] },
+        },
+        {
+          blockedUrlPatterns: [/\/i\/flow\/login/i],
+          blockedTextPatterns: [/\blog in\b/i],
+        },
+      ),
+    ).toThrow(CaptureAccessError);
+  });
+
+  test("raises a capture access error when a blocked page is detected before extraction", () => {
+    expect(() =>
+      assertFeedPageAccessible(
+        {
+          sourceName: "linkedin",
+          browser: {
+            getCurrentUrl() {
+              return "https://www.linkedin.com/authwall";
+            },
+            snapshotText() {
+              return "Join now";
+            },
+          },
+        },
+        {
+          blockedUrlPatterns: [/\/authwall/i],
+          blockedTextPatterns: [/\bjoin now\b/i],
+        },
+      ),
+    ).toThrow(CaptureAccessError);
+  });
+
   test("flags an x login-wall snapshot using the canonical source policy", () => {
     const snapshot = readFixture("access", "x-login.txt");
 
@@ -170,7 +232,7 @@ describe("runSourceCapture", () => {
         sourceName: "x",
         browser: {
           getCurrentUrl() {
-            return "https://x.com/home";
+            return "https://x.com/i/flow/login";
           },
           snapshotText() {
             return snapshot;
@@ -205,7 +267,7 @@ describe("runSourceCapture", () => {
         sourceName: "linkedin",
         browser: {
           getCurrentUrl() {
-            return "https://www.linkedin.com/feed/";
+            return "https://www.linkedin.com/authwall";
           },
           snapshotText() {
             return snapshot;
@@ -318,8 +380,7 @@ describe("captureBrowserFeed", () => {
 
     const document = await captureBrowserFeed({
       sourceName: "demo",
-      createSession: () =>
-        fakeBrowserSession({ getCurrentUrl: () => "https://demo.test/feed" }),
+      createSession: () => fakeBrowserSession({ getTitle: () => "Demo Feed" }),
       prepareFeed() {},
       captureBatch({ collectItems }) {
         collectItems([
@@ -330,7 +391,7 @@ describe("captureBrowserFeed", () => {
       },
       afterCapture({ browser, document }) {
         afterCaptureCalls.push({
-          url: browser.getCurrentUrl(),
+          title: browser.getTitle(),
           ids: document.items.map((item) => item.source_item_id),
         });
       },
@@ -341,7 +402,7 @@ describe("captureBrowserFeed", () => {
       "next",
     ]);
     expect(afterCaptureCalls).toEqual([
-      { url: "https://demo.test/feed", ids: ["same", "next"] },
+      { title: "Demo Feed", ids: ["same", "next"] },
     ]);
   });
 });

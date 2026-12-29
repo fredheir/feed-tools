@@ -129,7 +129,7 @@ describe("downloadDocumentAssets", () => {
   test("reuses cached local x video assets when video media is present", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
-    prependFakeBin(["yt-dlp", "ffprobe", "ffmpeg"]);
+    prependFakeBin(["ffprobe"]);
     global.fetch = vi.fn(async () => ({
       ok: true,
       headers: {
@@ -151,13 +151,10 @@ describe("downloadDocumentAssets", () => {
     vi.spyOn(childProcess, "execFileSync").mockImplementation(
       (command, args) => {
         const joined = [command, ...(args || [])].join(" ");
-        if (joined.includes("after_move:filepath")) {
-          return `${downloadedVideo}\n`;
-        }
         if (joined.includes("-show_entries")) {
           return JSON.stringify({ streams: [{ codec_name: "h264" }] });
         }
-        return "";
+        throw new Error(`Unexpected command for a cached video: ${command}`);
       },
     );
 

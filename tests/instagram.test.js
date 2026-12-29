@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
   buildExtractionScript,
+  prepareFeed,
+} from "../sources/instagram/capture.ts";
+import {
+  normalizeInstagramCandidate,
   normalizeInstagramExtractionDocument,
 } from "../sources/instagram/capture.ts";
 import {
@@ -9,6 +13,33 @@ import {
   isInstagramPermalinkUrl,
   isInstagramProfileUrl,
 } from "../sources/instagram/parse.ts";
+import { readFixture } from "./helpers/cli-config.mts";
+
+function createBrowserStub(existingState) {
+  const calls = [];
+  return {
+    calls,
+    ensureTab(...args) {
+      calls.push(["ensureTab", ...args]);
+    },
+    tryWaitForFunction(expression) {
+      calls.push(["tryWaitForFunction", expression]);
+      return true;
+    },
+    getCurrentUrl() {
+      calls.push(["getCurrentUrl"]);
+      return existingState.url;
+    },
+    snapshotText() {
+      calls.push(["snapshotText"]);
+      return existingState.text;
+    },
+    evalText(expression) {
+      calls.push(["evalText", expression]);
+      return JSON.stringify({ ok: true });
+    },
+  };
+}
 
 describe("instagram parse helpers", () => {
   test("extracts canonical source ids from post and reel urls", () => {
@@ -39,6 +70,23 @@ describe("instagram parse helpers", () => {
         media: [{ src: "https://example.com/image.jpg" }],
       }),
     ).toBe(false);
+  });
+});
+
+describe("instagram capture bootstrap", () => {
+  test("opens the signed-in instagram feed and waits for feed articles", () => {
+    const browser = createBrowserStub({
+      url: "https://www.instagram.com/",
+      text: "For you",
+    });
+
+    prepareFeed(browser);
+
+    expect(browser.calls.some(([name]) => name === "ensureTab")).toBe(true);
+    expect(browser.calls.some(([name]) => name === "evalText")).toBe(true);
+    expect(
+      browser.calls.filter(([name]) => name === "tryWaitForFunction").length,
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -85,9 +133,38 @@ describe("instagram capture integration", () => {
     expect(document.items[0].id).toBe("instagram:p:DW6Oe10jEFH");
   });
 
+  test("derives source_item_id from permalink before filtering", () => {
+    const item = normalizeInstagramCandidate({
+      source: "instagram",
+      source_item_id: null,
+      url: "https://www.instagram.com/p/DW6Oe10jEFH/",
+      author: { handle: "@example" },
+      content: { text: "caption" },
+      media: [],
+    });
+
+    expect(item.source_item_id).toBe("p:DW6Oe10jEFH");
+    expect(item.id).toBe("instagram:p:DW6Oe10jEFH");
+  });
+
   test("rejects malformed browser extraction payloads", () => {
     expect(() =>
       normalizeInstagramExtractionDocument({ items: "bad" }),
     ).toThrow(/Invalid instagram extraction payload/);
+  });
+
+  test("real-browser feed fixture still exposes extractor signals", () => {
+    const html = readFixture("instagram", "article.html");
+
+    expect(html).toContain("/fixture_user/");
+    expect(html.includes('href="/p/') || html.includes('href="/reel/')).toBe(
+      true,
+    );
+    expect(html).toContain("More Options");
+    expect(html).toContain("Like");
+    expect(html).toContain("Comment");
+    expect(html).toContain("Share");
+    expect(html).toContain("Save");
+    expect(html).toContain("<img");
   });
 });

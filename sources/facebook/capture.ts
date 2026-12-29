@@ -25,6 +25,7 @@ import {
   isFacebookStopHeading,
   isNoiseStaticText,
   parseSnapshotLine,
+  scoreFacebookItemQuality,
 } from "./parse.ts";
 import type {
   BrowserSession,
@@ -770,4 +771,9 @@ export function normalizeFacebookExtractionDocument(
   };
 }
 
-export { source };
+export {
+  source,
+  extractFacebookSourceItemId,
+  isFacebookItemWorthKeeping,
+  scoreFacebookItemQuality,
+};

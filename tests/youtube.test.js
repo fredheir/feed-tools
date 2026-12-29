@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
 
+import { renderItemCard } from "../lib/render/item.ts";
+import { getCaptureHandler } from "../sources/registry.ts";
+import { SOURCE_NAME_SET } from "../lib/source-metadata.ts";
 import {
   assertYouTubeCaptureReady,
   extractYouTubeVideoId,
@@ -60,6 +63,11 @@ describe("youtube support", () => {
     ).toBe("aIvHf8vsWBM");
   });
 
+  test("registers youtube as a supported source", () => {
+    expect(SOURCE_NAME_SET.has("youtube")).toBe(true);
+    expect(typeof getCaptureHandler("youtube")).toBe("function");
+  });
+
   test("opens the signed-in youtube home feed and waits for video content", () => {
     const browser = createBrowserStub({
       url: "https://www.youtube.com/",
@@ -76,6 +84,20 @@ describe("youtube support", () => {
     expect(
       browser.calls.filter(([name]) => name === "tryWaitForFunction").length,
     ).toBeGreaterThan(0);
+  });
+
+  test("requires the youtube home feed rather than any youtube page", () => {
+    const browser = createBrowserStub({
+      url: "https://www.youtube.com/watch?v=ZN4njIQcSR4",
+      text: "All Shorts 2.3m views 2 days ago",
+    });
+
+    prepareFeed(browser);
+
+    expect(browser.calls).toContainEqual([
+      "ensureUrl",
+      "https://www.youtube.com/",
+    ]);
   });
 
   test("switches away from a blocked youtube tab before continuing", () => {
@@ -204,6 +226,37 @@ describe("youtube support", () => {
         },
       ],
     });
+  });
+
+  test("renders youtube cards with the platform metadata", () => {
+    const html = renderItemCard({
+      id: "youtube:ZN4njIQcSR4",
+      source: "youtube",
+      index: 1,
+      url: "https://www.youtube.com/watch?v=ZN4njIQcSR4",
+      author: {
+        handle: "LastWeekTonight",
+        display_name: "LastWeekTonight",
+      },
+      content: {
+        text: "Prediction Markets: Last Week Tonight with John Oliver (HBO)",
+      },
+      stats: { reply: null, share: null, like: null, view: "2.3m views" },
+      media: [
+        {
+          src: "https://i.ytimg.com/vi/ZN4njIQcSR4/hq720.jpg",
+          href: "https://www.youtube.com/watch?v=ZN4njIQcSR4",
+          media_kind: "video",
+        },
+      ],
+      cards: [],
+      thread: {},
+      embedded_links: [],
+    });
+
+    expect(html).toContain('class="feed-card source-youtube"');
+    expect(html).toContain("YouTube");
+    expect(html).toContain("Prediction Markets");
   });
 
   test("fails closed when youtube extraction produces no items", () => {

@@ -18,6 +18,7 @@ import type {
   CaptureAdapter,
   FeedBrowserConfig,
   FeedDocument,
+  FeedItem,
 } from "../../lib/types.ts";
 
 type RawInstagramExtractionItem = Parameters<typeof normalizeItemShape>[0];
@@ -59,6 +60,28 @@ function normalizeInstagramExtractionDocument(payload: unknown): FeedDocument {
       ),
     ),
   };
+}
+
+function normalizeInstagramCandidate(item: unknown): FeedItem | null {
+  if (!isPlainObject(item)) return null;
+  const source = typeof item.source === "string" ? item.source : "instagram";
+  const index = typeof item.index === "number" ? item.index : null;
+  return normalizeItemShape(
+    {
+      ...item,
+      source,
+      index,
+      source_item_id:
+        extractInstagramSourceItemId(
+          typeof item.url === "string" ? item.url : null,
+        ) ||
+        (typeof item.source_item_id === "string" ? item.source_item_id : null),
+    },
+    {
+      source,
+      index,
+    },
+  );
 }
 
 function instagramIsCountLike(value: unknown): boolean {
@@ -318,6 +341,7 @@ async function captureDocument({
       const mergeBatch = (payload: unknown): void => {
         const document = normalizeInstagramExtractionDocument(payload);
         collectItems(document.items, {
+          mapItem: normalizeInstagramCandidate,
           shouldInclude: isInstagramItemWorthKeeping,
         });
       };
@@ -364,5 +388,11 @@ const source = {
   name: "instagram",
   captureDocument,
 } satisfies CaptureAdapter;
+const prepareFeed = prepareInstagramFeed;
 
-export { normalizeInstagramExtractionDocument, source };
+export {
+  normalizeInstagramExtractionDocument,
+  normalizeInstagramCandidate,
+  source,
+  prepareFeed,
+};

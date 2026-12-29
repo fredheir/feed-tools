@@ -546,14 +546,15 @@ async function captureDocument({
     prepareFeed: prepareXFeed,
     captureBatch({ browser, limit, collectItems }) {
       let bestDocument: XNormalizedExtractionDocument | null = null;
-      const waitDelays = [
-        0,
-        jitterTimeout(1200, 400),
-        jitterTimeout(2200, 600),
+      const attempts = [
+        { waitMs: 0, allowReload: false },
+        { waitMs: jitterTimeout(1200, 400), allowReload: false },
+        { waitMs: jitterTimeout(2200, 600), allowReload: false },
       ];
 
-      for (const waitMs of waitDelays) {
-        if (waitMs > 0) browser.waitMilliseconds(waitMs);
+      for (const attempt of attempts) {
+        if (attempt.waitMs > 0) browser.waitMilliseconds(attempt.waitMs);
+        if (attempt.allowReload) prepareXFeed(browser);
 
         const candidate = normalizeXExtractionDocument(
           browser.evalJson(buildExtractionScript(limit)),
@@ -581,5 +582,11 @@ const source = {
   name: "x",
   captureDocument,
 } satisfies CaptureAdapter;
+const prepareFeed = prepareXFeed;
 
-export { buildExtractionScript, normalizeXExtractionDocument, source };
+export {
+  buildExtractionScript,
+  normalizeXExtractionDocument,
+  source,
+  prepareFeed,
+};

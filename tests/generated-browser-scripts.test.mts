@@ -1,18 +1,52 @@
 import { describe, expect, test } from "vitest";
 
-import { getSourceManifest } from "../sources/manifest.ts";
+import { buildExtractionScript as buildBlueskyScript } from "../sources/bluesky/capture.ts";
+import { buildExtractionScript as buildFacebookScript } from "../sources/facebook/capture.ts";
+import { buildExtractionScript as buildInstagramScript } from "../sources/instagram/capture.ts";
+import { buildExtractionScript as buildLinkedInScript } from "../sources/linkedin/capture.ts";
+import { buildExtractionScript as buildTikTokScript } from "../sources/tiktok/capture.ts";
+import { buildExtractionScript as buildXScript } from "../sources/x/capture.ts";
+import { buildExtractionScript as buildYouTubeScript } from "../sources/youtube/capture.ts";
 
-function buildScriptFor(source: string, limit = 2): string {
-  const manifest = getSourceManifest(source);
-  if (!manifest) {
-    throw new Error(`Missing manifest for ${source}`);
-  }
-  return manifest.cic.buildExtractionScript(limit);
-}
+const scripts = {
+  bluesky: buildBlueskyScript,
+  facebook: buildFacebookScript,
+  instagram: buildInstagramScript,
+  linkedin: buildLinkedInScript,
+  tiktok: buildTikTokScript,
+  x: buildXScript,
+  youtube: buildYouTubeScript,
+};
 
 describe("generated browser extraction scripts", () => {
+  test.each(Object.entries(scripts))(
+    "%s script is a self-invoking browser expression",
+    (_source, buildScript) => {
+      const script = buildScript(2);
+
+      expect(script).toContain("(() => {");
+      expect(script).toContain("const limit = 2;");
+      expect(script).toContain("return JSON.stringify");
+      expect(script).not.toContain("[native code]");
+      expect(script).not.toContain("undefined(");
+      expect(script).not.toContain("__name(");
+    },
+  );
+
+  test("tiktok script reads universal data and visible feed articles", () => {
+    const script = buildTikTokScript(2);
+
+    expect(script).toContain("webapp.updated-items");
+    expect(script).toContain("buildTikTokItemsFromUniversalData");
+    expect(script).toContain("buildTikTokItemsFromDom");
+    expect(script).not.toContain("Array.from                (");
+    expect(script).toContain(
+      'article[data-e2e="recommend-list-item-container"]',
+    );
+  });
+
   test("youtube script preserves regex escapes used by text fallbacks", () => {
-    const script = buildScriptFor("youtube");
+    const script = buildYouTubeScript(2);
 
     expect(script).toContain(String.raw`/(\d[\d.,KMBmkmb]*\s+views?)/i`);
     expect(script).toContain(String.raw`/\bSponsored\b/i`);
@@ -20,7 +54,7 @@ describe("generated browser extraction scripts", () => {
   });
 
   test("facebook script does not treat group home links as post permalinks", () => {
-    const script = buildScriptFor("facebook");
+    const script = buildFacebookScript(2);
 
     expect(script).toContain(
       String.raw`\/groups\/[^/]+\/(?:posts|permalink)\/[^/?#]+$`,
@@ -35,7 +69,7 @@ describe("generated browser extraction scripts", () => {
   });
 
   test("facebook script keeps roots that only expose the plain author-link fallback", () => {
-    const script = buildScriptFor("facebook");
+    const script = buildFacebookScript(2);
 
     expect(script).toContain("function pickPlainAuthorLink(root)");
     expect(script).toContain("function isPlainProfileHref(href)");
@@ -54,5 +88,14 @@ describe("generated browser extraction scripts", () => {
     expect(script).not.toContain(
       "if (!root.querySelector('h2, h3, h4, strong a[href]')) return true;",
     );
+  });
+
+  test("x script can recover avatars from React fiber props", () => {
+    const script = buildXScript(2);
+
+    expect(script).toContain("__reactFiber$");
+    expect(script).toContain("__reactProps$");
+    expect(script).toContain("pbs.twimg.com/profile_images/");
+    expect(script).toContain("memoizedProps");
   });
 });

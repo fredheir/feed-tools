@@ -38,10 +38,18 @@ interface CaptureAccessContext {
   document?: FeedDocument;
 }
 
+interface CaptureAccessPolicy {
+  blockedUrlPatterns?: RegExp[];
+  blockedTextPatterns?: RegExp[];
+}
+
 class CaptureAccessError extends Error {
-  constructor(message: string) {
+  sourceName: string;
+
+  constructor(sourceName: string, message: string) {
     super(message);
     this.name = "CaptureAccessError";
+    this.sourceName = sourceName;
   }
 }
 
@@ -235,53 +243,63 @@ async function runSourceCapture(
   });
 }
 
-function assertAuthenticatedCapture({
-  sourceName,
-  browser,
-  document,
-}: CaptureAccessContext & { document: FeedDocument }): void {
+function assertAuthenticatedCapture(
+  {
+    sourceName,
+    browser,
+    document,
+  }: CaptureAccessContext & { document: FeedDocument },
+  options?: CaptureAccessPolicy,
+): void {
   if (document.items.length > 0) return;
 
-  if (isBlockedCaptureAccess(browser, getSourceAccessRegexps(sourceName))) {
+  if (isBlockedCaptureAccess(browser, accessPolicyFor(sourceName, options))) {
     throw new CaptureAccessError(
+      sourceName,
       `Capture failed for ${sourceName}: authentication or feed access was not confirmed`,
     );
   }
 }
 
-function assertFeedPageAccessible({
-  sourceName,
-  browser,
-}: CaptureAccessContext): void {
-  if (isBlockedCaptureAccess(browser, getSourceAccessRegexps(sourceName))) {
+function assertFeedPageAccessible(
+  { sourceName, browser }: CaptureAccessContext,
+  options?: CaptureAccessPolicy,
+): void {
+  if (isBlockedCaptureAccess(browser, accessPolicyFor(sourceName, options))) {
     throw new CaptureAccessError(
+      sourceName,
       `Capture failed for ${sourceName}: blocked page state was detected before extraction`,
     );
   }
 }
 
-function assertFeedUrlAccessible({
-  sourceName,
-  browser,
-}: CaptureAccessContext): void {
+function assertFeedUrlAccessible(
+  { sourceName, browser }: CaptureAccessContext,
+  options?: { blockedUrlPatterns?: RegExp[] },
+): void {
   if (
     matchesAnyPattern(
-      getSourceAccessRegexps(sourceName).blockedUrlPatterns,
+      accessPolicyFor(sourceName, options).blockedUrlPatterns,
       browser.getCurrentUrl(),
     )
   ) {
     throw new CaptureAccessError(
+      sourceName,
       `Capture failed for ${sourceName}: blocked page state was detected before extraction`,
     );
   }
 }
 
+function accessPolicyFor(
+  sourceName: FeedSourceName,
+  override?: CaptureAccessPolicy,
+): CaptureAccessPolicy {
+  return override ?? getSourceAccessRegexps(sourceName);
+}
+
 function isBlockedCaptureAccess(
   browser: CaptureAccessContext["browser"],
-  {
-    blockedUrlPatterns,
-    blockedTextPatterns,
-  }: { blockedUrlPatterns: RegExp[]; blockedTextPatterns: RegExp[] },
+  { blockedUrlPatterns = [], blockedTextPatterns = [] }: CaptureAccessPolicy,
 ): boolean {
   return (
     matchesAnyPattern(blockedUrlPatterns, browser.getCurrentUrl()) ||
@@ -290,11 +308,11 @@ function isBlockedCaptureAccess(
 }
 
 function matchesAnyPattern(
-  patterns: RegExp[],
+  patterns: RegExp[] | undefined,
   value: string | null | undefined,
 ): boolean {
   const text = value || "";
-  return patterns.some((pattern) => pattern.test(text));
+  return Boolean(patterns?.some((pattern) => pattern.test(text)));
 }
 
 export {

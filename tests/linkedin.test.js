@@ -5,26 +5,31 @@ import {
   scoreLinkedInItemQuality,
 } from "../sources/linkedin/capture.ts";
 import { normalizeItemShape } from "../lib/item-shape.ts";
+import { readFixture } from "./helpers/cli-config.mts";
 
 describe("extractLinkedInSourceItemId", () => {
-  test.each([
-    [
-      "feed update urn",
-      "https://www.linkedin.com/feed/update/urn:li:ugcPost:7441813866675613696/?originTrackingId=abc",
-      "urn:li:ugcPost:7441813866675613696",
-    ],
-    [
-      "pulse article",
-      "https://www.linkedin.com/pulse/some-article-slug/",
-      "pulse:some-article-slug",
-    ],
-    [
-      "generic company post listing",
-      "https://www.linkedin.com/company/linkedin/posts/",
-      null,
-    ],
-  ])("handles %s urls", (_kind, url, expected) => {
-    expect(extractLinkedInSourceItemId(url)).toBe(expected);
+  test("extracts feed update urns", () => {
+    expect(
+      extractLinkedInSourceItemId(
+        "https://www.linkedin.com/feed/update/urn:li:ugcPost:7441813866675613696/?originTrackingId=abc",
+      ),
+    ).toBe("urn:li:ugcPost:7441813866675613696");
+  });
+
+  test("extracts pulse identifiers", () => {
+    expect(
+      extractLinkedInSourceItemId(
+        "https://www.linkedin.com/pulse/some-article-slug/",
+      ),
+    ).toBe("pulse:some-article-slug");
+  });
+
+  test("ignores generic company post listing urls", () => {
+    expect(
+      extractLinkedInSourceItemId(
+        "https://www.linkedin.com/company/linkedin/posts/",
+      ),
+    ).toBe(null);
   });
 
   test("sanitizes generic company listing ids into synthetic ids", () => {
@@ -72,5 +77,17 @@ describe("extractLinkedInSourceItemId", () => {
 
     expect(scoreLinkedInItemQuality(item)).toBeLessThan(4);
     expect(isLinkedInItemWorthKeeping(item)).toBe(false);
+  });
+
+  test("real-browser snapshot fixture still exposes feed extraction signals", () => {
+    const snapshot = readFixture("linkedin", "snapshot.txt");
+
+    expect(snapshot).toContain('button "Start a post"');
+    expect(snapshot).toContain('heading "Feed post" [level=2');
+    expect(snapshot).toContain('button "Open control menu for post');
+    expect(snapshot).toContain('button "Comment"');
+    expect(snapshot).toContain('button "Repost"');
+    expect(snapshot).toContain('link "Send"');
+    expect(snapshot).toContain("Visibility: Global");
   });
 });

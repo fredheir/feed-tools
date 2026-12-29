@@ -289,7 +289,10 @@ function buildSyntheticFingerprint(
   );
 }
 
-function getSyntheticItemId(item: LooseFeedItem, source: string): string {
+export function getSyntheticItemId(
+  item: LooseFeedItem,
+  source: string,
+): string {
   const fingerprint = buildSyntheticFingerprint(item, source);
   const hash = crypto
     .createHash("sha1")

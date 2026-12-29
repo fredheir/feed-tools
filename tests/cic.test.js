@@ -1,25 +1,19 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { listCicSources } from "../lib/cic/source-config.ts";
 
 const CLI = join(import.meta.dirname, "..", "bin", "feed-capture-cic");
-const CIC_SOURCES = listCicSources();
-const tempDirs = [];
-
-function makeTempDir() {
-  const dir = mkdtempSync(join(tmpdir(), "cic-test-"));
-  tempDirs.push(dir);
-  return dir;
-}
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+const CIC_SOURCES = [
+  "x",
+  "bluesky",
+  "linkedin",
+  "instagram",
+  "tiktok",
+  "youtube",
+  "facebook",
+];
 
 function run(args) {
   return execFileSync("node", [CLI, ...args], {
@@ -34,21 +28,69 @@ describe("feed-capture-cic prep", () => {
     expect(output.source).toBe("x");
     expect(output.url).toBe("https://x.com/home");
     expect(output.urlPrefixes).toContain("https://x.com/");
+    expect(output.readyChecks).toBeInstanceOf(Array);
     expect(output.readyChecks.length).toBeGreaterThan(0);
     expect(output.scrollTopScript).toBeTruthy();
     expect(output.scrollDownScript).toBeTruthy();
     expect(output.itemCountExpression).toBeTruthy();
   });
 
-  test.each(["nonexistent", "toString"])(
-    "rejects unsupported source %s",
-    (source) => {
-      expect(() => run(["prep", source])).toThrow();
-    },
-  );
+  test("returns valid JSON for bluesky", () => {
+    const output = JSON.parse(run(["prep", "bluesky"]));
+    expect(output.source).toBe("bluesky");
+    expect(output.url).toBe("https://bsky.app/");
+    expect(output.urlPrefixes).toContain("https://bsky.app/");
+  });
+
+  test("returns valid JSON for linkedin", () => {
+    const output = JSON.parse(run(["prep", "linkedin"]));
+    expect(output.source).toBe("linkedin");
+    expect(output.url).toContain("linkedin.com");
+  });
+
+  test.each(CIC_SOURCES)("returns valid JSON for %s", (source) => {
+    const output = JSON.parse(run(["prep", source]));
+    expect(output.source).toBe(source);
+    expect(output.url).toMatch(/^https:\/\//);
+    expect(output.urlPrefixes).toBeInstanceOf(Array);
+    expect(output.readyChecks.length).toBeGreaterThan(0);
+    expect(output.scrollTopScript).toBeTruthy();
+    expect(output.scrollDownScript).toBeTruthy();
+    expect(output.itemCountExpression).toBeTruthy();
+  });
+
+  test("rejects unknown source", () => {
+    expect(() => run(["prep", "nonexistent"])).toThrow();
+  });
+
+  test("rejects prototype-chain keys", () => {
+    expect(() => run(["prep", "toString"])).toThrow();
+  });
 });
 
 describe("feed-capture-cic extract", () => {
+  test("outputs a JavaScript IIFE for x", () => {
+    const script = run(["extract", "x", "10"]);
+    expect(script).toContain("(() => {");
+    expect(script).toContain("const limit = 10");
+    expect(script).toContain('source: "x"');
+    expect(script).toContain("article");
+  });
+
+  test("outputs a JavaScript IIFE for bluesky", () => {
+    const script = run(["extract", "bluesky", "5"]);
+    expect(script).toContain("(() => {");
+    expect(script).toContain("const limit = 5");
+    expect(script).toContain('source: "bluesky"');
+    expect(script).toContain("feedItem-by-");
+  });
+
+  test("outputs a JavaScript IIFE for linkedin", () => {
+    const script = run(["extract", "linkedin"]);
+    expect(script).toContain("(() => {");
+    expect(script).toContain('source: "linkedin"');
+  });
+
   test.each(CIC_SOURCES)("outputs parseable JavaScript for %s", (source) => {
     const script = run(["extract", source, "4"]);
     expect(script).toContain("(() => {");
@@ -124,9 +166,10 @@ describe("feed-capture-cic extract", () => {
 
 describe("feed-capture-cic ingest", () => {
   test("ingests a minimal document and outputs merged JSON", async () => {
-    const tmp = makeTempDir();
+    const tmp = mkdtempSync(join(tmpdir(), "cic-test-"));
     const jsonFile = join(tmp, "capture.json");
     const saveDir = join(tmp, "save");
+    const configPath = join(tmp, "config.json");
 
     writeFileSync(
       jsonFile,
@@ -159,6 +202,7 @@ describe("feed-capture-cic ingest", () => {
         ],
       }),
     );
+    rmSync(configPath, { force: true });
 
     const output = run(["ingest", "x", jsonFile, "--save-dir", saveDir]);
     const merged = JSON.parse(output);
@@ -175,7 +219,7 @@ describe("feed-capture-cic ingest", () => {
   });
 
   test("rejects unknown source before ingest", () => {
-    const tmp = makeTempDir();
+    const tmp = mkdtempSync(join(tmpdir(), "cic-test-"));
     const jsonFile = join(tmp, "capture.json");
 
     writeFileSync(
@@ -193,7 +237,7 @@ describe("feed-capture-cic ingest", () => {
   });
 
   test("rejects unknown ingest flags", () => {
-    const tmp = makeTempDir();
+    const tmp = mkdtempSync(join(tmpdir(), "cic-test-"));
     const jsonFile = join(tmp, "capture.json");
 
     writeFileSync(
@@ -219,7 +263,7 @@ describe("feed-capture-cic ingest", () => {
   });
 
   test("rejects missing values for ingest flags", () => {
-    const tmp = makeTempDir();
+    const tmp = mkdtempSync(join(tmpdir(), "cic-test-"));
     const jsonFile = join(tmp, "capture.json");
 
     writeFileSync(
@@ -235,5 +279,23 @@ describe("feed-capture-cic ingest", () => {
     expect(() =>
       run(["ingest", "x", jsonFile, "--save-dir", "--assets-dir", tmp]),
     ).toThrow();
+  });
+});
+
+describe("extraction scripts are self-contained", () => {
+  test("x extraction script parses without syntax errors", () => {
+    const script = run(["extract", "x", "3"]);
+    // Wrapping in Function() validates the syntax without executing.
+    expect(() => new Function(script)).not.toThrow();
+  });
+
+  test("bluesky extraction script parses without syntax errors", () => {
+    const script = run(["extract", "bluesky", "3"]);
+    expect(() => new Function(script)).not.toThrow();
+  });
+
+  test("linkedin extraction script parses without syntax errors", () => {
+    const script = run(["extract", "linkedin", "3"]);
+    expect(() => new Function(script)).not.toThrow();
   });
 });
