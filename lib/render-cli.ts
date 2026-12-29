@@ -138,7 +138,7 @@ const curation = getCurationPreferences(config);
 const allocation = loadAllocationFromDocument(document);
 document = applyMask(document, {
   ...(summary ? { summary } : {}),
-  tabs: groupPickedRowsByCategory(document, allocation, pickSpec || "all", {
+  tabs: groupPickedRowsByCategory(document, allocation, pickSpec ?? "all", {
     fallbackCategory: curation.fallback_category || "Other",
     preferredCategories: curation.preferred_categories || [],
   }),

@@ -8,6 +8,18 @@ describe("applyMask", () => {
     );
   });
 
+  test("only omission leaves the feed unfiltered", () => {
+    const doc = { items: [{ id: "x:3" }] };
+    expect(applyMask(doc, { summary: "Highlights" }).items).toEqual(doc.items);
+    for (const mask of [
+      { item_ids: [] },
+      { item_ids: ["unknown"] },
+      { tabs: [] },
+    ]) {
+      expect(applyMask(doc, mask).items).toEqual([]);
+    }
+  });
+
   test("filters by stable item id", () => {
     const doc = {
       schema_version: 1,
@@ -406,9 +418,5 @@ describe("applyMask", () => {
       "x:t1-root",
       "x:t1-child",
     ]);
-
-    const summaryOnly = applyMask(doc, { summary: "Highlights" });
-    expect(summaryOnly.items).toEqual(doc.items);
-    expect(summaryOnly.mask).toEqual({ summary: "Highlights" });
   });
 });

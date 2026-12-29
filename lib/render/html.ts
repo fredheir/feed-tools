@@ -1,6 +1,5 @@
 import { getRenderCss } from "./css.ts";
 import { escapeHtml, renderItemCard, toSourceClass } from "./item.ts";
-import { getItemMaskKeys } from "../item.ts";
 import { normalizeMaskTabs, orderItemsByThread } from "../mask.ts";
 import {
   getPlatformIconDataUri,
@@ -34,16 +33,7 @@ function feedPlatforms(rows: FeedItem[]): PlatformFilter[] {
   );
 }
 
-function selectItems(rows: FeedItem[], itemIds?: string[]): FeedItem[] {
-  if (!Array.isArray(itemIds)) return rows;
-  const idSet = new Set(itemIds.map((id) => String(id)));
-  return rows.filter((row) =>
-    getItemMaskKeys(row).some((key: string | number) => idSet.has(String(key))),
-  );
-}
-
-function buildRows(rows: FeedItem[], selectedItems?: FeedItem[]): string {
-  const items = Array.isArray(selectedItems) ? selectedItems : rows;
+function buildRows(items: FeedItem[]): string {
   return items
     .map((item: FeedItem, index: number) =>
       renderItemCard(item, index > 0 ? items[index - 1] : null),
@@ -51,13 +41,16 @@ function buildRows(rows: FeedItem[], selectedItems?: FeedItem[]): string {
     .join("\n");
 }
 
-function buildGroups(rows: FeedItem[], tab: FeedTab): string {
+function buildGroups(
+  itemsById: Map<string | null, FeedItem>,
+  tab: FeedTab,
+): string {
   return tab.groups
     .map(
       (group) => `
     <section class="group-block">
       ${group.label ? `<div class="group-label">${escapeHtml(group.label)}</div>` : ""}
-      ${buildRows(rows, selectItems(rows, group.item_ids))}
+      ${buildRows(group.item_ids.map((id) => itemsById.get(id)).filter((item) => item !== undefined))}
     </section>
   `,
     )
@@ -74,26 +67,18 @@ function defaultTabIndex(tabs: FeedTab[]): number {
   return firstNonAdsTabIndex >= 0 ? firstNonAdsTabIndex : 0;
 }
 
-function groupedMarkup(rows: FeedItem[], tabs: FeedTab[]): string {
-  if (tabs.length === 0) {
-    return `<section class="feed">${buildRows(rows)}</section>`;
-  }
-  return `
-    <section class="feed">
-      ${tabs.map((tab) => buildGroups(rows, tab)).join("")}
-    </section>
-  `;
-}
-
 function tabMarkup(
   rows: FeedItem[],
   tabs: FeedTab[],
   platforms: PlatformFilter[],
 ): string {
-  if (tabs.length === 0) return "";
+  if (tabs.length === 0)
+    return `<section class="feed">${buildRows(rows)}</section>`;
+  const itemsById = new Map(rows.map((item) => [item.id, item]));
+  const activeTab = defaultTabIndex(tabs);
   return `
     <div class="tab-shell">
-      ${tabs.map((_tab, index: number) => `<input class="tab-toggle" type="checkbox" name="feed-tabs" id="feed-tab-${index}" ${index === defaultTabIndex(tabs) ? "checked" : ""} />`).join("")}
+      ${tabs.map((_tab, index: number) => `<input class="tab-toggle" type="checkbox" name="feed-tabs" id="feed-tab-${index}" ${index === activeTab ? "checked" : ""} />`).join("")}
       ${platforms.map((_platform, index: number) => `<input class="platform-toggle" type="checkbox" name="feed-platforms" id="feed-platform-${index}" checked />`).join("")}
       <div class="tab-bar">
         <div class="tab-label-group">
@@ -107,7 +92,7 @@ function tabMarkup(
             (tab, index: number) => `
         <section class="tab-panel tab-panel-${index}">
           ${tab.summary ? `<div class="tab-summary">${escapeHtml(tab.summary)}</div>` : ""}
-          <div class="feed">${buildGroups(rows, tab)}</div>
+          <div class="feed">${buildGroups(itemsById, tab)}</div>
         </section>`,
           )
           .join("")}
@@ -247,9 +232,9 @@ const AUTOPLAY_SCRIPT = `
 `;
 
 function renderDocument(document: FeedDocument): string {
-  const rows: FeedItem[] = orderItemsByThread(document);
   const sourceLabel = String(document.source || "feed").toUpperCase();
   const tabs = normalizeMaskTabs(document.mask);
+  const rows = tabs.length ? document.items : orderItemsByThread(document);
   const tabbed = document.mask?.tabbed === true || tabs.length > 0;
   const summary = document.mask?.summary || "";
   const selectedTabCount = tabs.length || 1;
@@ -290,7 +275,7 @@ function renderDocument(document: FeedDocument): string {
       <div class="briefing-label">For you</div>
       <p>${escapeHtml(feedSubtitle)}</p>
     </section>
-    ${(tabbed && tabMarkup(rows, tabs, platforms)) || groupedMarkup(rows, tabs)}
+    ${tabMarkup(rows, tabs, platforms)}
   </main>
   <script>
   ${AUTOPLAY_SCRIPT}

@@ -52,20 +52,6 @@ function normalizeMaskTabs(
   );
 }
 
-function normalizeMask(
-  mask: FeedMask | RawFeedMask | null | undefined,
-): FeedMask | null | undefined {
-  if (!mask) return mask;
-  assertSingularMaskSelection(mask);
-  if (!hasMaskTabs(mask)) return mask;
-  return {
-    ...mask,
-    tabs: (mask.tabs as Array<FeedTab | RawFeedTab>).map((tab) =>
-      normalizeTab(tab),
-    ),
-  };
-}
-
 function resolveThreadChild(
   item: FeedItem,
   document: FeedDocument,
@@ -113,217 +99,78 @@ function buildThreadLinks(document: FeedDocument): Map<string, string> {
   return links;
 }
 
-function buildThreadAdjacency(
-  document: FeedDocument,
-  links: Map<string, string> = buildThreadLinks(document),
-): Map<string, Set<string>> {
-  const adjacency = new Map<string, Set<string>>();
-  for (const item of document.items) {
-    if (item?.id) adjacency.set(item.id, new Set());
-  }
-  for (const [parentId, childId] of links) {
-    if (!adjacency.has(parentId)) adjacency.set(parentId, new Set());
-    if (!adjacency.has(childId)) adjacency.set(childId, new Set());
-    adjacency.get(parentId)?.add(childId);
-    adjacency.get(childId)?.add(parentId);
-  }
-  return adjacency;
-}
-
 function orderItemsByThread(
   document: FeedDocument,
-  links: Map<string, string> = buildThreadLinks(document),
+  links = buildThreadLinks(document),
 ): FeedItem[] {
-  const rows = Array.isArray(document.items) ? document.items : [];
-  const byId = new Map<string, FeedItem>();
-  const originalIndexById = new Map<string, number>();
-  const childToParent = new Map<string, string>();
+  if (links.size === 0) return document.items;
+  const items = new Map(document.items.map((item) => [item.id, item]));
+  const parentByChild = new Map<string, string>();
+  for (const [parent, child] of links) parentByChild.set(child, parent);
 
-  for (const [index, item] of rows.entries()) {
-    if (!item?.id) continue;
-    byId.set(item.id, item);
-    originalIndexById.set(item.id, index);
-  }
-
-  for (const [parentId, childId] of links) {
-    childToParent.set(childId, parentId);
-  }
-
-  function getChainRoot(id: string): string {
-    let currentId = id;
-    if (!currentId) return "";
-    const seen = new Set<string>();
-    while (childToParent.has(currentId) && !seen.has(currentId)) {
-      seen.add(currentId);
-      currentId = childToParent.get(currentId) || currentId;
-    }
-    return currentId;
-  }
-
-  const chainBuckets = new Map<string, FeedItem[]>();
-  for (const item of rows) {
-    if (!item?.id) continue;
-    const rootId = getChainRoot(item.id) || item.id;
-    const bucket = chainBuckets.get(rootId) || [];
-    bucket.push(item);
-    chainBuckets.set(rootId, bucket);
-  }
-
-  const orderedByRoot = new Map<string, FeedItem[]>();
-  for (const [rootId, bucket] of chainBuckets.entries()) {
-    const childrenByParent = new Map<string, FeedItem[]>();
-    for (const item of bucket) {
-      if (!item.id) continue;
-      const parentId = childToParent.get(item.id);
-      if (!parentId) continue;
-      const siblings = childrenByParent.get(parentId) || [];
-      siblings.push(item);
-      childrenByParent.set(parentId, siblings);
-    }
-    for (const siblings of childrenByParent.values()) {
-      siblings.sort(
-        (a, b) =>
-          (originalIndexById.get(a.id ?? "") ?? Number.MAX_SAFE_INTEGER) -
-          (originalIndexById.get(b.id ?? "") ?? Number.MAX_SAFE_INTEGER),
-      );
-    }
-
-    const root = byId.get(rootId) || bucket[0];
-    const ordered: FeedItem[] = [];
-    const stack: FeedItem[] = root ? [root] : [];
-    const seen = new Set<string>();
-    while (stack.length > 0) {
-      const current = stack.pop();
-      if (!current?.id || seen.has(current.id)) continue;
-      seen.add(current.id);
-      ordered.push(current);
-      const children = childrenByParent.get(current.id) || [];
-      for (let index = children.length - 1; index >= 0; index -= 1) {
-        const child = children[index];
-        if (child) stack.push(child);
-      }
-    }
-
-    for (const item of bucket) {
-      if (!item.id || seen.has(item.id)) continue;
+  const ordered: FeedItem[] = [];
+  const emitted = new Set<string>();
+  for (const item of document.items) {
+    if (!item.id) {
       ordered.push(item);
-    }
-    orderedByRoot.set(rootId, ordered);
-  }
-
-  const emittedRoots = new Set<string>();
-  const result: FeedItem[] = [];
-  for (const item of rows) {
-    if (!item?.id) {
-      result.push(item);
       continue;
     }
-    const rootId = getChainRoot(item.id) || item.id;
-    if (emittedRoots.has(rootId)) continue;
-    emittedRoots.add(rootId);
-    result.push(...(orderedByRoot.get(rootId) || [item]));
+    if (emitted.has(item.id)) continue;
+
+    // A row names at most one child. Start at the root, even when a reply came first.
+    let root = item.id;
+    const ancestors = new Set<string>();
+    while (!ancestors.has(root)) {
+      const parent = parentByChild.get(root);
+      if (!parent) break;
+      ancestors.add(root);
+      root = parent;
+    }
+    if (ancestors.has(root)) {
+      // Cyclic hints have no root. Keep their capture order.
+      emitted.add(item.id);
+      ordered.push(item);
+      continue;
+    }
+
+    let id: string | undefined = root;
+    while (id && !emitted.has(id)) {
+      ordered.push(items.get(id)!);
+      emitted.add(id);
+      const child = links.get(id);
+      id = child && parentByChild.get(child) === id ? child : undefined;
+    }
   }
-  return result;
+  return ordered;
 }
 
-interface ExpansionContext {
-  itemByKey: Map<string, FeedItem>;
-  adjacency: Map<string, Set<string>>;
-  orderedIds: string[];
-}
-
-function buildExpansionContext(document: FeedDocument): ExpansionContext {
+function indexThreads(document: FeedDocument): Map<string, FeedItem[]> {
   const links = buildThreadLinks(document);
-  const adjacency = buildThreadAdjacency(document, links);
-  const orderedIds = orderItemsByThread(document, links)
-    .map((item) => item.id)
-    .filter((id): id is string => Boolean(id));
+  const threads = new Map<string, FeedItem[]>();
+  for (const item of orderItemsByThread(document, links)) {
+    if (!item.id) continue;
+    // All paths to the same reply share one ordered list, including converging chains.
+    let id: string | undefined = item.id;
+    const path = new Set<string>();
+    while (id && !threads.has(id) && !path.has(id)) {
+      path.add(id);
+      id = links.get(id);
+    }
+    const thread = (id && threads.get(id)) || [];
+    for (const member of path) threads.set(member, thread);
+    thread.push(item);
+  }
 
-  const itemByKey = new Map<string, FeedItem>();
+  // Raw masks may reference aliases. A stable ID always takes precedence.
   for (const item of document.items) {
+    if (!item.id) continue;
+    const thread = threads.get(item.id);
+    if (!thread) continue;
     for (const key of getItemMaskKeys(item)) {
-      itemByKey.set(String(key), item);
+      if (!threads.has(key)) threads.set(key, thread);
     }
   }
-
-  return { itemByKey, adjacency, orderedIds };
-}
-
-function expandThreadSelection(
-  identifiers: string[],
-  context: ExpansionContext,
-): string[] {
-  const { itemByKey, adjacency, orderedIds } = context;
-  const seedItems = identifiers
-    .map((id) => itemByKey.get(String(id)))
-    .filter(Boolean);
-  const expandedIds: string[] = [];
-  const seen = new Set<string>();
-  for (const item of seedItems) {
-    if (!item?.id) continue;
-    const rootId = item.id;
-    if (seen.has(rootId)) continue;
-
-    const queue = [rootId];
-    const component = new Set([rootId]);
-    while (queue.length > 0) {
-      const current = queue.shift();
-      if (!current) continue;
-      for (const neighbor of adjacency.get(current) || []) {
-        if (component.has(neighbor)) continue;
-        component.add(neighbor);
-        queue.push(neighbor);
-      }
-    }
-
-    for (const id of orderedIds.filter((id) => component.has(id))) {
-      if (seen.has(id)) continue;
-      expandedIds.push(id);
-      seen.add(id);
-    }
-  }
-
-  return expandedIds;
-}
-
-function collectMaskIdentifiers(mask: FeedMask): string[] {
-  const tabs = normalizeMaskTabs(mask);
-  if (tabs.length > 0) {
-    return tabs.flatMap((tab) => tab.groups.flatMap((group) => group.item_ids));
-  }
-  if (hasMaskItemIds(mask)) return mask.item_ids;
-  return [];
-}
-
-function assertSingularMaskSelection(mask: FeedMask | RawFeedMask): void {
-  if (hasMaskItemIds(mask) && hasMaskTabs(mask)) {
-    throw new Error("FeedMask cannot contain both item_ids and tabs");
-  }
-}
-
-function expandMask(
-  normalizedMask: FeedMask,
-  context: ExpansionContext,
-): FeedMask {
-  const normalizedTabs = normalizeMaskTabs(normalizedMask);
-
-  if (normalizedTabs.length > 0) {
-    return {
-      ...normalizedMask,
-      tabs: normalizedTabs.map((tab) => ({
-        ...tab,
-        groups: tab.groups.map((group) => ({
-          ...group,
-          item_ids: expandThreadSelection(group.item_ids, context),
-        })),
-      })),
-    };
-  }
-  if (!hasMaskItemIds(normalizedMask)) return normalizedMask;
-  return {
-    ...normalizedMask,
-    item_ids: expandThreadSelection(normalizedMask.item_ids, context),
-  };
+  return threads;
 }
 
 function applyMask(
@@ -332,36 +179,45 @@ function applyMask(
 ): FeedDocument {
   if (!mask) return document;
   assertFeedDocument(document, "applyMask");
-
-  const normalizedMask = normalizeMask(mask) as FeedMask;
-  if (!hasMaskTabs(normalizedMask) && !hasMaskItemIds(normalizedMask)) {
-    return { ...document, mask: normalizedMask };
+  if (hasMaskItemIds(mask) && hasMaskTabs(mask)) {
+    throw new Error("FeedMask cannot contain both item_ids and tabs");
+  }
+  if (!hasMaskTabs(mask) && !hasMaskItemIds(mask)) {
+    return { ...document, mask };
   }
 
-  const context = buildExpansionContext(document);
-  const expandedMask = expandMask(normalizedMask, context);
-
-  const includeIds = collectMaskIdentifiers(expandedMask);
-  if (includeIds.length === 0) {
-    return { ...document, mask: expandedMask };
+  const threads = indexThreads(document);
+  const items = new Map<string, FeedItem>();
+  function select(ids: string[]): string[] {
+    const selected = new Set<FeedItem[]>();
+    const expanded: string[] = [];
+    for (const id of ids) {
+      const thread = threads.get(String(id));
+      if (!thread || selected.has(thread)) continue;
+      selected.add(thread);
+      for (const item of thread) {
+        if (!item.id) continue;
+        expanded.push(item.id);
+        items.set(item.id, item);
+      }
+    }
+    return expanded;
   }
 
-  const seen = new Set<string>();
-  const items = includeIds
-    .map((id) => String(id))
-    .filter((id) => {
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    })
-    .map((id) => context.itemByKey.get(id))
-    .filter((item): item is FeedItem => Boolean(item));
+  const expandedMask: FeedMask = hasMaskTabs(mask)
+    ? {
+        ...mask,
+        tabs: normalizeMaskTabs(mask).map((tab) => ({
+          ...tab,
+          groups: tab.groups.map((group) => ({
+            ...group,
+            item_ids: select(group.item_ids),
+          })),
+        })),
+      }
+    : { ...mask, item_ids: select(mask.item_ids) };
 
-  return {
-    ...document,
-    items,
-    mask: expandedMask,
-  };
+  return { ...document, items: [...items.values()], mask: expandedMask };
 }
 
 export { applyMask, normalizeMaskTabs, orderItemsByThread };
