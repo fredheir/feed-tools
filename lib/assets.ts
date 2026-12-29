@@ -164,11 +164,9 @@ function ensureBrowserPlayableVideo(
     throw new Error(`ffmpeg is unavailable for transcoding codec ${codec}`);
   }
 
-  const parsed = path.parse(filePath);
-  const target = path.join(parsed.dir, `${parsed.name}-browser.mp4`);
-  if (fs.existsSync(target)) {
-    return target;
-  }
+  const { dir, name } = path.parse(filePath);
+  const target = path.join(dir, `${name}.mp4`);
+  const temporary = path.join(dir, `.transcode-${crypto.randomUUID()}.mp4`);
 
   try {
     childProcess.execFileSync(
@@ -189,7 +187,7 @@ function ensureBrowserPlayableVideo(
         "+faststart",
         "-c:a",
         "aac",
-        target,
+        temporary,
       ],
       {
         cwd: REPO_ROOT,
@@ -198,6 +196,7 @@ function ensureBrowserPlayableVideo(
         maxBuffer: 20 * 1024 * 1024,
       },
     );
+    fs.renameSync(temporary, target);
   } catch (error) {
     if (!(error instanceof Error)) {
       throw error;
@@ -206,75 +205,52 @@ function ensureBrowserPlayableVideo(
       `ffmpeg failed to transcode ${filePath}: ${error.message}`,
       { cause: error },
     );
+  } finally {
+    fs.rmSync(temporary, { force: true });
   }
   return target;
 }
 
-function findReusableVideoDownload(
-  assetsDir: string,
-  prefix: string,
-  hash: string,
-): string | null {
-  const needle = `${prefix}-${hash}.`;
-  const candidates = fs
-    .readdirSync(assetsDir)
-    .filter((name) => name.startsWith(needle))
-    .map((name) => path.join(assetsDir, name))
-    .sort((left, right) => left.localeCompare(right));
-
-  for (const candidate of candidates) {
-    const codec = probeVideoCodec(candidate);
-    if (codec !== null) return ensureBrowserPlayableVideo(candidate, codec);
-    fs.rmSync(candidate, { force: true });
-  }
-  return null;
+function videoCachePaths(assetsDir: string, key: string): string[] {
+  // Prefer completed transcodes. Old .f137.mp4 fragments can also pass ffprobe.
+  return ["mp4", "webm", "mov", "mkv", "m4v", "avi", "flv", "3gp", "ogv"].map(
+    (ext) => path.resolve(assetsDir, `${key}.${ext}`),
+  );
 }
 
 async function downloadMediaVideo(
   item: FeedItem,
   media: FeedMedia,
   assetsDir: string,
-  existingFiles: string[],
 ): Promise<string | null> {
   const videoUrl = resolveVideoUrl(item, media);
-  if (videoUrl) {
-    const prefix = `video-${item.index}`;
-    const hash = hashUrl(videoUrl);
-    const existing = findReusableVideoDownload(assetsDir, prefix, hash);
-    if (existing) return existing;
-    return ensureBrowserPlayableVideo(
-      downloadVideoWithYtDlp(videoUrl, prefix, hash, assetsDir, {
-        useCookies: shouldUseCookiesForVideo(item),
-      }),
-    );
+  const url = videoUrl ?? media.video_src;
+  if (!url) return null;
+
+  const prefix = `video-${item.index}`;
+  const key = `${prefix}-${hashUrl(url)}`;
+  for (const candidate of videoCachePaths(assetsDir, key)) {
+    if (!fs.existsSync(candidate)) continue;
+    const codec = probeVideoCodec(candidate);
+    if (codec !== null) return ensureBrowserPlayableVideo(candidate, codec);
+    fs.rmSync(candidate, { force: true });
   }
 
-  const directVideoSrc = media?.video_src;
-  if (directVideoSrc) {
-    const downloaded = await download(
-      directVideoSrc,
-      `video-${item.index}`,
-      assetsDir,
-      existingFiles,
-    );
-    if (!downloaded) {
-      throw new Error(
-        `Failed to download direct video asset for ${directVideoSrc}`,
-      );
-    }
-    return ensureBrowserPlayableVideo(downloaded);
-  }
-  return null;
+  const downloaded = videoUrl
+    ? downloadVideoWithYtDlp(url, key, assetsDir, {
+        useCookies: shouldUseCookiesForVideo(item),
+      })
+    : await download(url, prefix, assetsDir);
+  return downloaded && ensureBrowserPlayableVideo(downloaded);
 }
 
 function downloadVideoWithYtDlp(
   url: string,
-  prefix: string,
-  hash: string,
+  key: string,
   assetsDir: string,
   options: { useCookies?: boolean } = {},
 ): string {
-  const targetTemplate = path.join(assetsDir, `${prefix}-${hash}.%(ext)s`);
+  const home = path.resolve(assetsDir);
   const tool = getYtDlpCommand();
   if (!tool) {
     throw new Error("yt-dlp is unavailable; install yt-dlp or uvx");
@@ -298,8 +274,12 @@ function downloadVideoWithYtDlp(
     "bv*[vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/b[vcodec^=avc1][ext=mp4]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
     "--merge-output-format",
     "mp4",
+    "--paths",
+    `home:${home}`,
+    "--paths",
+    `temp:${path.join(home, ".yt-dlp")}`,
     "--output",
-    targetTemplate,
+    `${key}.%(ext)s`,
     "--print",
     "after_move:filepath",
     url,
@@ -310,25 +290,12 @@ function downloadVideoWithYtDlp(
     timeout: 180000,
     maxBuffer: 20 * 1024 * 1024,
   });
-  const expectedPrefix = path.join(assetsDir, `${prefix}-${hash}.`);
+  const candidates = videoCachePaths(home, key);
   const downloadedPath = String(output || "")
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean)
-    .find(
-      (line) =>
-        path.isAbsolute(line) &&
-        fs.existsSync(line) &&
-        line.startsWith(expectedPrefix),
-    );
+    .find((line) => candidates.includes(line) && fs.existsSync(line));
   if (downloadedPath) return downloadedPath;
-
-  const materializedFile = fs
-    .readdirSync(assetsDir)
-    .find((name: string) => name.startsWith(`${prefix}-${hash}.`));
-  if (materializedFile) {
-    return path.join(assetsDir, materializedFile);
-  }
 
   throw new Error(`yt-dlp did not report a downloaded file for ${url}`);
 }
@@ -337,13 +304,13 @@ async function download(
   url: string | null | undefined,
   prefix: string,
   assetsDir: string,
-  existingFiles: string[],
+  existingFiles?: string[],
 ): Promise<string | null> {
   if (!url) return null;
 
   const hash = hashUrl(url);
   const needle = `${prefix}-${hash}.`;
-  const existing = existingFiles.find((name) => name.startsWith(needle));
+  const existing = existingFiles?.find((name) => name.startsWith(needle));
   if (existing) return path.join(assetsDir, existing);
 
   const response = await fetch(url);
@@ -407,9 +374,7 @@ async function downloadDocumentAssets(
       if (media?.media_kind === "video" && media.download_video !== false) {
         jobs.push(
           Promise.resolve()
-            .then(() =>
-              downloadMediaVideo(item, media, assetsDir, existingFiles),
-            )
+            .then(() => downloadMediaVideo(item, media, assetsDir))
             .then((local) => {
               if (!local) {
                 throw new Error(
