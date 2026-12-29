@@ -288,12 +288,6 @@ function buildExtractionScript(limit: number): string {
       source: "tiktok",
       captured_at: new Date().toISOString(),
       items,
-      meta: {
-        universal_count: universalItems.length,
-        universal_item_count: universalItemsOut.length,
-        dom_item_count: domItems.length,
-        dom_count: document.querySelectorAll('article[data-e2e="recommend-list-item-container"]').length,
-      },
     });
     `,
   );

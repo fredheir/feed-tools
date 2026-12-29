@@ -11,9 +11,17 @@ import type {
   FeedBrowserConfig,
 } from "./types.ts";
 
-function matches(value: string, patterns: string[]) {
-  const text = value.toLowerCase();
-  return patterns.some((part) => text.includes(part.toLowerCase()));
+function showsAccessWall(snapshot: string, labels: string[]) {
+  // A post can talk about signing in. Only a labelled control or page heading
+  // indicates an access wall, not the post body or the text of an article.
+  return snapshot.split("\n").some((line) => {
+    const label = line.match(
+      /^\s*-\s+(?:button|link|heading|dialog)\s+"([^"]+)"/i,
+    )?.[1];
+    if (!label) return false;
+    const text = label.trim().replace(/\?$/, "").toLowerCase();
+    return labels.some((part) => text === part.toLowerCase());
+  });
 }
 
 function isBlocked(
@@ -22,10 +30,14 @@ function isBlocked(
   empty = false,
 ) {
   const policy = FEEDS[name];
+  const url = browser.getCurrentUrl().toLowerCase();
   return (
-    matches(browser.getCurrentUrl(), policy.blockedUrlPatterns) ||
+    policy.blockedUrlPatterns.some((part) => url.includes(part)) ||
     ((empty || !policy.checkTextOnEmptyOnly) &&
-      matches(browser.snapshotText(["-c"], 5000), policy.blockedTextPatterns))
+      showsAccessWall(
+        browser.snapshotText(["-c"], 5000),
+        policy.blockedTextPatterns,
+      ))
   );
 }
 

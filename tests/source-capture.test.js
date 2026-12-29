@@ -66,13 +66,25 @@ describe("feed access", () => {
   test.each([
     ["x", readFixture("access", "x-login.txt")],
     ["linkedin", readFixture("access", "linkedin-authwall.txt")],
-    ["facebook", "Log in to Facebook"],
-    ["bluesky", "Create account"],
+    ["facebook", '- heading "Log in to Facebook" [level=1]'],
+    ["bluesky", '- button "Create account" [ref=e1]'],
   ])("%s rejects visible public content behind a login wall", (name, text) => {
     expect(() => capture(name, { text, evalJson: () => 3 })).toThrow(
       /before extraction/,
     );
   });
+  test("a Bluesky post discussing sign-in is not an access wall", () => {
+    const text = "Sign in with Apple is broken again";
+    const result = capture("bluesky", {
+      text: `- StaticText "${text}"\n- link "Sign in with Apple"`,
+      evalJson: (script) =>
+        script.includes("JSON.stringify")
+          ? { items: [{ source_item_id: "1", content: { text } }] }
+          : 1,
+    });
+    expect(result.items[0].content.text).toBe(text);
+  });
+
   test("YouTube skips watch tabs during home feed recovery", () => {
     const home = "https://www.youtube.com/";
     const tabs = [
@@ -85,7 +97,7 @@ describe("feed access", () => {
       switchToTab: (index) => {
         active = index;
       },
-      snapshotText: () => (active ? "All" : "Turn on history"),
+      snapshotText: () => (active ? "All" : '- button "Turn on history"'),
       evalJson: () => ({
         cards: [
           {
@@ -101,12 +113,14 @@ describe("feed access", () => {
   test("a TikTok login invitation may coexist with usable public posts", () => {
     const post = { source_item_id: "clip", content: { text: "hello" } };
     expect(
-      capture("tiktok", { text: "Log in", evalJson: () => ({ items: [post] }) })
-        .items[0].id,
+      capture("tiktok", {
+        text: '- button "Log in"',
+        evalJson: () => ({ items: [post] }),
+      }).items[0].id,
     ).toBe("tiktok:clip");
     expect(() =>
       capture("tiktok", {
-        text: "Log in",
+        text: '- button "Log in"',
         evalJson: (script) =>
           script.includes("JSON.stringify") ? { items: [] } : 0,
       }),
@@ -115,6 +129,30 @@ describe("feed access", () => {
 });
 
 describe("feed capture", () => {
+  test("the Facebook snapshot uses the post link and preserves the shared article", () => {
+    const result = capture("facebook", {
+      text: `- heading "Feed posts" [level=3]
+- heading "Ada Jones" [level=4]
+  - link "Read more" [ref=e1]
+  - link "1h" [ref=e2]
+  - StaticText "A neighbourhood story from the city centre."`,
+      getHtml: (ref) =>
+        ref === "@e1"
+          ? '<a href="https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.org%2Fgroups%2F1%2Fposts%2F2">'
+          : '<a href="/ada/posts/123?fbclid=foo">',
+      evalJson: () => true,
+    });
+    expect(result.items).toMatchObject([
+      {
+        id: "facebook:posts:123",
+        url: "https://www.facebook.com/ada/posts/123",
+        embedded_links: [
+          { kind: "link", href: "https://example.org/groups/1/posts/2" },
+        ],
+      },
+    ]);
+  });
+
   test("retries an empty feed, deduplicates scrolling pages and stops at the limit", () => {
     const pages = [[], [], [], [], ["one"], ["one", "two", "three"]];
     const result = capture(
