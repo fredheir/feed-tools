@@ -53,6 +53,60 @@ afterEach(() => {
 });
 
 describe("downloadDocumentAssets", () => {
+  test("bounds concurrent downloads and drains all jobs before reporting the first error in document order", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    const media = Array.from({ length: 18 }, (_, id) => ({
+      src: `https://example.com/${id}`,
+    }));
+    const last = Promise.withResolvers();
+    let active = 0;
+    let peak = 0;
+    global.fetch = vi.fn(async (url) => {
+      active++;
+      peak = Math.max(peak, active);
+      try {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (url === media[0].src) {
+          await last.promise;
+          throw new Error("first in document");
+        }
+        if (url === media[1].src) throw new Error("second in document");
+        if (url === media.at(-1).src) last.resolve();
+        return assetResponse();
+      } finally {
+        active--;
+      }
+    });
+
+    await expect(
+      downloadDocumentAssets({ items: [{ index: 1, media }] }, assetsDir),
+    ).rejects.toThrow("first in document");
+    expect(peak).toBe(8);
+    expect(global.fetch).toHaveBeenCalledTimes(media.length);
+    expect(fs.readdirSync(assetsDir)).toHaveLength(media.length - 2);
+    expect(media.at(-1)).not.toHaveProperty("local_src");
+  });
+
+  test("releases an unread response if the cache file cannot be opened", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    const cancel = vi.fn();
+    global.fetch = vi.fn(
+      async () => new Response(new ReadableStream({ cancel })),
+    );
+    vi.spyOn(fs.promises, "writeFile").mockRejectedValueOnce(
+      new Error("cannot open"),
+    );
+    const media = [{ src: "https://example.com/item.png" }];
+
+    await expect(
+      downloadDocumentAssets({ items: [{ index: 1, media }] }, assetsDir),
+    ).rejects.toThrow("cannot open");
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(fs.readdirSync(assetsDir)).toEqual([]);
+  });
+
   test("cancels failed responses without leaving a cached asset", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);

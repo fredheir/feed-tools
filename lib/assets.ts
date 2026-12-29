@@ -6,6 +6,7 @@ import path from "node:path";
 import type { FeedDocument, FeedItem, FeedMedia } from "./types.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+const MAX_ASSET_DOWNLOADS = 8;
 
 function extFromUrl(url: string): string {
   try {
@@ -408,8 +409,29 @@ async function download(
     return target;
   } catch (error) {
     await fsPromises.rm(temporary, { force: true });
+    if (!response.bodyUsed) await response.body.cancel();
     throw error;
   }
+}
+
+async function runAssetJobs(jobs: Array<() => Promise<void>>): Promise<void> {
+  const pending = jobs.entries();
+  let failure: { index: number; reason: unknown } | undefined;
+
+  async function worker() {
+    for (const [index, run] of pending) {
+      try {
+        await run();
+      } catch (reason) {
+        // Finish every job, then report the first failure in document order.
+        if (!failure || index < failure.index) failure = { index, reason };
+      }
+    }
+  }
+
+  const workers = Math.min(MAX_ASSET_DOWNLOADS, jobs.length);
+  await Promise.all(Array.from({ length: workers }, worker));
+  if (failure) throw failure.reason;
 }
 
 async function downloadDocumentAssets(
@@ -438,10 +460,10 @@ async function downloadDocumentAssets(
     })),
   };
 
-  const jobs: Promise<void>[] = [];
+  const jobs: Array<() => Promise<void>> = [];
   for (const item of clonedDocument.items) {
     if (item.author?.profile_image_url) {
-      jobs.push(
+      jobs.push(() =>
         download(
           item.author.profile_image_url,
           `profile-${item.index}`,
@@ -460,7 +482,7 @@ async function downloadDocumentAssets(
     const mediaItems = Array.isArray(item.media) ? item.media : [];
     for (const [index, media] of mediaItems.entries()) {
       if (media?.media_kind === "video" && media.download_video !== false) {
-        jobs.push(
+        jobs.push(() =>
           Promise.resolve()
             .then(() =>
               downloadMediaVideo(item, media, assetsDir, existingFiles),
@@ -476,7 +498,7 @@ async function downloadDocumentAssets(
         );
       }
       if (media.src) {
-        jobs.push(
+        jobs.push(() =>
           download(
             media.src,
             `media-${item.index}-${index + 1}`,
@@ -496,7 +518,7 @@ async function downloadDocumentAssets(
     const cards = Array.isArray(item.cards) ? item.cards : [];
     for (const [index, card] of cards.entries()) {
       if (card.image_url) {
-        jobs.push(
+        jobs.push(() =>
           download(
             card.image_url,
             `card-${item.index}-${index + 1}`,
@@ -514,11 +536,7 @@ async function downloadDocumentAssets(
       }
     }
   }
-  const results = await Promise.allSettled(jobs);
-  const failed = results.find((result) => result.status === "rejected");
-  if (failed) {
-    throw failed.reason;
-  }
+  await runAssetJobs(jobs);
 
   return clonedDocument;
 }
