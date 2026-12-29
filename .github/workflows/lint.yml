@@ -95,6 +95,4 @@ jobs:
           test "$(bun --version)" = "$bun_target"
       - run: pnpm install --frozen-lockfile
       - run: scripts/ci/just lint
-      - name: Run companion checks on manual dispatch
-        if: github.event_name == 'workflow_dispatch'
-        run: scripts/ci/just typecheck fmt-check
+      - run: scripts/ci/just fmt-check

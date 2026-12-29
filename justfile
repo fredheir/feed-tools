@@ -1,7 +1,7 @@
 set shell := ["env", "BASH_ENV=/dev/null", "ENV=/dev/null", "bash", "--noprofile", "--norc", "-euo", "pipefail", "-c"]
 set minimum-version := "1.58.0"
-set default-list := true
-set positional-arguments := true
+set default-list
+set positional-arguments
 
 # Format the whole repository.
 [group('mutating')]
@@ -22,7 +22,7 @@ fix-worktree:
 fmt-check:
     scripts/dev/fmt-check
 
-lint:
+lint: typecheck
     scripts/dev/lint
 
 actions-hygiene:
@@ -65,7 +65,7 @@ sync:
     scripts/dev/sync
 
 sync-if-needed base_ref="HEAD@{1}":
-    scripts/guards/_repo-standards sync-if-needed --base-ref {{quote(base_ref)}}
+    scripts/guards/_repo-standards sync-if-needed --base-ref {{ quote(base_ref) }}
 
 # Run dead-code analysis without changing the worktree.
 deadcode:
@@ -88,7 +88,7 @@ check-worktree:
 
 # Run the complete read-only local proof.
 [group('checks')]
-check: doctor fmt-check lint actions-hygiene typecheck test secrets deps-check deadcode
+check: doctor fmt-check lint actions-hygiene test secrets deps-check deadcode
 
 deps-update:
     pnpm update --latest

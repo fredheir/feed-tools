@@ -4,11 +4,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - "assets/**"
       - "bin/**"
       - "lib/**"
       - "scripts/**"
-      - "skills/**"
       - "sources/**"
       - "tests/**"
       - "*.config.*"
@@ -16,16 +14,13 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "tsconfig*.json"
-      - ".github/workflows/lint.yml"
       - ".github/workflows/typecheck.yml"
   push:
     branches: [main]
     paths:
-      - "assets/**"
       - "bin/**"
       - "lib/**"
       - "scripts/**"
-      - "skills/**"
       - "sources/**"
       - "tests/**"
       - "*.config.*"
@@ -33,7 +28,6 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "tsconfig*.json"
-      - ".github/workflows/lint.yml"
       - ".github/workflows/typecheck.yml"
 
 permissions:
