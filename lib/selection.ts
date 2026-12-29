@@ -13,6 +13,12 @@ interface SelectionRow {
   item: FeedItem;
 }
 
+export interface MatchedRow {
+  item: FeedItem;
+  category: string;
+  hits: number;
+}
+
 type SelectionSpec = string | string[];
 
 export function hasPositiveLimit(
@@ -74,22 +80,11 @@ export function printRowsWithAllocation(
   allocation: FeedAllocation | null,
   options: {
     limit?: number | null;
-    unclassifiedOnly?: boolean;
     fallbackCategory?: string;
   } = {},
 ): string {
-  const {
-    limit,
-    unclassifiedOnly = false,
-    fallbackCategory = "Other",
-  } = options;
-  let rows = buildRows(document);
-  if (unclassifiedOnly) {
-    rows = rows.filter(
-      ({ item }) =>
-        !item.id || !allocation?.items || !allocation.items[item.id]?.category,
-    );
-  }
+  const { limit, fallbackCategory = "Other" } = options;
+  const rows = buildRows(document);
   const selectedRows = hasPositiveLimit(limit) ? rows.slice(0, limit) : rows;
   return selectedRows
     .map(({ row, item }) => {
@@ -102,6 +97,29 @@ export function printRowsWithAllocation(
         getItemHandle(item),
         summarizeText(getItemText(item)),
         getItemStatsSummary(item),
+      ].join("\t");
+    })
+    .join("\n");
+}
+
+export function printMatchedRows(
+  rows: MatchedRow[],
+  options: { limit?: number | null } = {},
+): string {
+  const selectedRows = hasPositiveLimit(options.limit)
+    ? rows.slice(0, options.limit)
+    : rows;
+  return selectedRows
+    .map(({ item, category, hits }, index) => {
+      return [
+        index + 1,
+        item.id || "",
+        category,
+        getItemHandle(item),
+        summarizeText(getItemText(item), 140),
+        getItemStatsSummary(item),
+        item.url || "",
+        `hits:${hits}`,
       ].join("\t");
     })
     .join("\n");

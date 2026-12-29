@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   exportDocumentsFromDb,
   getDatabasePath,
+  listStoredSources,
   loadCurrentDocumentFromDb,
   loadAllocationFromDb,
   persistSourceDocument,
@@ -15,6 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 const tempDirs = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -209,5 +211,89 @@ describe("sqlite store", () => {
         },
       ],
     });
+  });
+
+  test("listStoredSources queries only source names in sorted order", () => {
+    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-tools-db-"));
+    tempDirs.push(saveDir);
+
+    persistSourceDocument(saveDir, {
+      sourceName: "x",
+      document: {
+        schema_version: 1,
+        source: "x",
+        captured_at: "2026-04-03T10:00:00Z",
+        items: [{ id: "x:1", source: "x", content: { text: "from x" } }],
+      },
+    });
+    persistSourceDocument(saveDir, {
+      sourceName: "bluesky",
+      document: {
+        schema_version: 1,
+        source: "bluesky",
+        captured_at: "2026-04-03T11:00:00Z",
+        items: [
+          {
+            id: "bluesky:1",
+            source: "bluesky",
+            content: { text: "from bluesky" },
+          },
+        ],
+      },
+    });
+
+    const prepareSpy = vi.spyOn(DatabaseSync.prototype, "prepare");
+    const sources = listStoredSources(saveDir);
+
+    expect(sources).toEqual(["bluesky", "x"]);
+    const sqlStatements = prepareSpy.mock.calls.map(([sql]) => String(sql));
+    const sourceQueries = sqlStatements.filter((sql) =>
+      /\bFROM\s+source_documents\b/i.test(sql),
+    );
+    expect(sourceQueries).toHaveLength(1);
+    expect(sourceQueries[0]).not.toMatch(/\bdocument_json\b/i);
+    expect(sourceQueries[0]).toMatch(
+      /SELECT\s+source\s+FROM\s+source_documents\s+ORDER\s+BY\s+source\s+ASC/i,
+    );
+  });
+
+  test("exportDocumentsFromDb skips items table scan by default and handles empty db", () => {
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-tools-db-"));
+    tempDirs.push(emptyDir);
+
+    const emptyExport = exportDocumentsFromDb(emptyDir);
+    expect(emptyExport).toEqual({
+      schema_version: 1,
+      source: "combined",
+      captured_at: null,
+      items: [],
+    });
+    expect(loadAllocationFromDb(emptyDir, emptyExport)).toEqual({
+      version: 1,
+      source: "combined",
+      items: {},
+    });
+
+    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-tools-db-"));
+    tempDirs.push(saveDir);
+    persistSourceDocument(saveDir, {
+      sourceName: "x",
+      document: {
+        schema_version: 1,
+        source: "x",
+        captured_at: "2026-04-03T10:00:00Z",
+        items: [{ id: "x:1", source: "x", content: { text: "from x" } }],
+      },
+    });
+
+    const prepareSpy = vi.spyOn(DatabaseSync.prototype, "prepare");
+    const exported = exportDocumentsFromDb(saveDir);
+
+    expect(exported.source).toBe("x");
+    expect(exported.items.map((item) => item.id)).toEqual(["x:1"]);
+    const sqlStatements = prepareSpy.mock.calls.map(([sql]) => String(sql));
+    expect(sqlStatements.some((sql) => /\bFROM\s+items\b/i.test(sql))).toBe(
+      false,
+    );
   });
 });

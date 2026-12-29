@@ -14,10 +14,10 @@ import { exportDocumentsFromDb, loadAllocationFromDb } from "./sqlite-store.ts";
 import { appendCommaList, resolveSelectedSources } from "./source-selection.ts";
 import {
   buildClassificationPrompt,
-  buildRows,
-  hasPositiveLimit,
   printClassificationRows,
+  printMatchedRows,
   printRowsWithAllocation,
+  type MatchedRow,
 } from "./selection.ts";
 import type {
   FeedAllocation,
@@ -25,21 +25,6 @@ import type {
   FeedDocument,
   FeedItem,
 } from "./types.ts";
-
-interface MatchedRow {
-  row: number;
-  item: FeedItem;
-  category: string;
-  hits: number;
-}
-
-function summarizeText(value: unknown, maxLength = 110): string {
-  const text = String(value || "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (text.length <= maxLength) return text;
-  return `${text.slice(0, maxLength - 1)}…`;
-}
 
 function parseRegex(pattern: string): RegExp | null {
   const raw = String(pattern || "").trim();
@@ -71,77 +56,28 @@ function getSearchHaystack(item: FeedItem, category: string): string {
   ].join("\n");
 }
 
-function getItemCategory(
-  allocation: FeedAllocation | null,
-  item: FeedItem,
-  fallbackCategory = "Other",
-): string {
-  return (
-    (item.id && allocation?.items?.[item.id]?.category) || fallbackCategory
-  );
-}
-
-function summarizeStats(item: FeedItem): string {
-  const stats = item.stats;
-  return `♡${stats.like ?? "0"} ⟲${stats.share ?? "0"} ▥${stats.view ?? "0"}`;
-}
-
 function buildMatchedRows(
   document: FeedDocument,
   allocation: FeedAllocation | null,
   matchers: RegExp[],
-  options: { limit?: number | null; fallbackCategory?: string } = {},
+  options: { fallbackCategory?: string } = {},
 ): MatchedRow[] {
-  const { limit, fallbackCategory = "Other" } = options;
-  const rows = buildRows(document)
-    .map(({ row, item }: { row: number; item: FeedItem }) => {
-      const category = getItemCategory(allocation, item, fallbackCategory);
-      const haystack = getSearchHaystack(item, category);
-      const hits = matchers.reduce(
-        (count, regex) => (regex.test(haystack) ? count + 1 : count),
-        0,
-      );
-      return { row, item, category, hits };
-    })
-    .filter((entry: MatchedRow) => entry.hits > 0);
-  return hasPositiveLimit(limit) ? rows.slice(0, limit) : rows;
-}
-
-function printMatchedRows(
-  document: FeedDocument,
-  allocation: FeedAllocation | null,
-  matchers: RegExp[],
-  options: { limit?: number | null; fallbackCategory?: string } = {},
-): string {
-  const rows = buildMatchedRows(document, allocation, matchers, options);
-  return rows
-    .map(({ row, item, category, hits }: MatchedRow) => {
-      return [
-        row,
-        item.id || "",
-        category,
-        item.author.handle || "",
-        summarizeText(item.content.text || "", 140),
-        summarizeStats(item),
-        item.url || "",
-        `hits:${hits}`,
-      ].join("\t");
-    })
-    .join("\n");
-}
-
-function filterDocumentByMatchers(
-  document: FeedDocument,
-  allocation: FeedAllocation | null,
-  matchers: RegExp[],
-  options: { limit?: number | null; fallbackCategory?: string } = {},
-): FeedDocument {
-  const rows = buildMatchedRows(document, allocation, matchers, options);
-  if (!matchers.length) return document;
-  return {
-    ...document,
-    items: rows.map((entry) => entry.item),
-  };
+  if (matchers.length === 0) return [];
+  const { fallbackCategory = "Other" } = options;
+  const rows: MatchedRow[] = [];
+  for (const item of document.items) {
+    const category =
+      (item.id && allocation?.items?.[item.id]?.category) || fallbackCategory;
+    const haystack = getSearchHaystack(item, category);
+    const hits = matchers.reduce(
+      (count, regex) => (regex.test(haystack) ? count + 1 : count),
+      0,
+    );
+    if (hits > 0) {
+      rows.push({ item, category, hits });
+    }
+  }
+  return rows;
 }
 
 function printRenderContext(config: FeedConfig): string {
@@ -242,24 +178,25 @@ const document = exportDocumentsFromDb(saveDir, {
 });
 const allocation = loadAllocationFromDb(saveDir, document);
 const curation = getCurationPreferences(config);
-const resultDocument = filterDocumentByMatchers(
-  document,
-  allocation,
-  matchers,
-  {
-    fallbackCategory: curation.fallback_category || "Other",
-  },
-);
+const fallbackCategory = curation.fallback_category || "Other";
+const matchedRows = matchers.length
+  ? buildMatchedRows(document, allocation, matchers, { fallbackCategory })
+  : null;
+const resultDocument = matchedRows
+  ? {
+      ...document,
+      items: matchedRows.map((entry) => entry.item),
+    }
+  : document;
 fs.writeFileSync(
   outputPath,
   `${JSON.stringify(resultDocument, null, 2)}\n`,
   "utf8",
 );
 
-const resultAllocation = loadAllocationFromDb(saveDir, resultDocument);
 const classificationListing = printClassificationRows(
   resultDocument,
-  resultAllocation,
+  allocation,
   { limit },
 );
 const hasUnclassified = Boolean(classificationListing);
@@ -272,11 +209,11 @@ if (hasUnclassified) {
   process.exit(2);
 }
 
-const listing = matchers.length
-  ? printMatchedRows(resultDocument, resultAllocation, matchers, { limit })
-  : printRowsWithAllocation(resultDocument, resultAllocation, {
+const listing = matchedRows
+  ? printMatchedRows(matchedRows, { limit })
+  : printRowsWithAllocation(resultDocument, allocation, {
       limit,
-      fallbackCategory: curation.fallback_category || "Other",
+      fallbackCategory,
     });
 
 process.stdout.write(`${path.resolve(outputPath)}\n`);

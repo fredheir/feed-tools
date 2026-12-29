@@ -394,4 +394,165 @@ describe("feed-curate", () => {
       "bluesky:limit-1",
     ]);
   });
+
+  test("renumbers --matches output from 1 against the filtered workset", () => {
+    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
+    tempDirs.push(saveDir);
+    const configPath = writeTestConfig(repoRoot);
+    const outputPath = path.join(saveDir, "workset.json");
+
+    const document = {
+      schema_version: 1,
+      source: "x",
+      captured_at: "2026-04-03T10:00:00Z",
+      items: [
+        {
+          id: "x:row-1",
+          source: "x",
+          author: { handle: "@skip" },
+          content: { text: "unrelated topic" },
+          stats: {},
+          url: "https://x.com/skip/status/1",
+        },
+        {
+          id: "x:row-2",
+          source: "x",
+          author: { handle: "@code" },
+          content: { text: "new compiler release" },
+          stats: {},
+          url: "https://x.com/code/status/2",
+        },
+      ],
+    };
+    persistSourceDocument(saveDir, { sourceName: "x", document });
+    saveAllocationToDb(saveDir, document, {
+      version: 1,
+      source: "x",
+      items: {
+        "x:row-1": { category: "Politics", updated_at: "2026-04-03T12:00:00Z" },
+        "x:row-2": { category: "Coding", updated_at: "2026-04-03T12:00:00Z" },
+      },
+    });
+
+    const stdout = execFileSync(
+      process.execPath,
+      [
+        "./bin/feed-curate",
+        outputPath,
+        "--save-dir",
+        saveDir,
+        "--source",
+        "x",
+        "--matches",
+        "compiler",
+      ],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: withConfigEnv(configPath),
+      },
+    );
+
+    const written = JSON.parse(fs.readFileSync(outputPath, "utf8"));
+    expect(written.items.map((item) => item.id)).toEqual(["x:row-2"]);
+    const matchLines = stdout
+      .trim()
+      .split("\n")
+      .filter((line) => line.includes("\thits:"));
+    expect(matchLines).toHaveLength(1);
+    expect(matchLines[0]).toMatch(/^1\tx:row-2\tCoding\t/);
+  });
+
+  test("applies --limit to --matches stdout while writing all matched items to JSON", () => {
+    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
+    tempDirs.push(saveDir);
+    const configPath = writeTestConfig(repoRoot);
+    const outputPath = path.join(saveDir, "workset.json");
+
+    const xDocument = {
+      schema_version: 1,
+      source: "x",
+      captured_at: "2026-04-03T10:00:00Z",
+      items: [
+        {
+          id: "x:match-1",
+          source: "x",
+          author: { handle: "@x1" },
+          content: { text: "compiler update on x" },
+          stats: {},
+          url: "https://x.com/x1/status/1",
+        },
+      ],
+    };
+    const blueskyDocument = {
+      schema_version: 1,
+      source: "bluesky",
+      captured_at: "2026-04-03T10:00:00Z",
+      items: [
+        {
+          id: "bluesky:match-1",
+          source: "bluesky",
+          author: { handle: "@b1" },
+          content: { text: "compiler update on bluesky" },
+          stats: {},
+          url: "https://bsky.app/profile/b1/post/1",
+        },
+      ],
+    };
+    persistSourceDocument(saveDir, { sourceName: "x", document: xDocument });
+    persistSourceDocument(saveDir, {
+      sourceName: "bluesky",
+      document: blueskyDocument,
+    });
+    saveAllocationToDb(saveDir, xDocument, {
+      version: 1,
+      source: "x",
+      items: {
+        "x:match-1": { category: "Coding", updated_at: "2026-04-03T12:00:00Z" },
+      },
+    });
+    saveAllocationToDb(saveDir, blueskyDocument, {
+      version: 1,
+      source: "bluesky",
+      items: {
+        "bluesky:match-1": {
+          category: "Coding",
+          updated_at: "2026-04-03T12:00:00Z",
+        },
+      },
+    });
+
+    const stdout = execFileSync(
+      process.execPath,
+      [
+        "./bin/feed-curate",
+        outputPath,
+        "--save-dir",
+        saveDir,
+        "--sources",
+        "x,bluesky",
+        "--matches",
+        "compiler",
+        "--limit",
+        "1",
+      ],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: withConfigEnv(configPath),
+      },
+    );
+
+    const written = JSON.parse(fs.readFileSync(outputPath, "utf8"));
+    expect(written.items.map((item) => item.id)).toEqual([
+      "x:match-1",
+      "bluesky:match-1",
+    ]);
+    const matchLines = stdout
+      .trim()
+      .split("\n")
+      .filter((line) => line.includes("\thits:"));
+    expect(matchLines).toHaveLength(1);
+    expect(matchLines[0]).toMatch(/^1\tx:match-1\tCoding\t/);
+  });
 });
