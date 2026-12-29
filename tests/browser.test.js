@@ -554,23 +554,29 @@ createBrowserSession({ autoConnect: false, executablePath: ${JSON.stringify(chro
   );
 
   test("fails fast when Chrome exits before CDP is ready", async () => {
-    const chromeBin = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "feed-chrome-exits-")),
-      "chrome",
+    const workdir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "feed-chrome-exits-"),
     );
+    const chromeBin = path.join(workdir, "chrome");
     fs.writeFileSync(
       chromeBin,
       '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Google Chrome 156.0.8078.73"; exit 0; fi\nexit 42\n',
       { mode: 0o755 },
     );
 
-    await expect(
-      startBrowser({
-        cdpPort: 1,
-        chromeBin,
-        reuseExisting: false,
-      }),
-    ).rejects.toThrow(/Chrome exited before CDP was ready/);
+    try {
+      await expect(
+        startBrowser({
+          cdpPort: 1,
+          chromeBin,
+          profileDir: path.join(workdir, "profile"),
+          logPath: path.join(workdir, "chrome.log"),
+          reuseExisting: false,
+        }),
+      ).rejects.toThrow(/Chrome exited before CDP was ready/);
+    } finally {
+      fs.rmSync(workdir, { recursive: true, force: true });
+    }
   });
 
   test("launches endpoint-form CDP values with the extracted port", async () => {

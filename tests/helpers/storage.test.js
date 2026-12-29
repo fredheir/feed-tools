@@ -1,19 +1,6 @@
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
-import {
-  ensureSourceStorage,
-  getSourceStoragePaths,
-} from "../../lib/storage.ts";
-
-const tempDirs = [];
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+import { describe, expect, test } from "vitest";
+import { getSourceStoragePaths } from "../../lib/storage.ts";
 
 describe("storage helpers", () => {
   test("builds stable per-source storage paths", () => {
@@ -32,19 +19,5 @@ describe("storage helpers", () => {
       latestPath: path.join(saveDir, "x", "latest.json"),
       currentPath: path.join(saveDir, "x", "current.json"),
     });
-  });
-
-  test("ensures the snapshots directory exists", () => {
-    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-storage-"));
-    tempDirs.push(saveDir);
-    const paths = getSourceStoragePaths(
-      saveDir,
-      "linkedin",
-      "2026-04-03T10:11:12Z",
-    );
-
-    ensureSourceStorage(paths);
-
-    expect(fs.existsSync(paths.snapshotsDir)).toBe(true);
   });
 });

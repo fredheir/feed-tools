@@ -39,12 +39,9 @@ interface CaptureAccessContext {
 }
 
 class CaptureAccessError extends Error {
-  sourceName: string;
-
-  constructor(sourceName: string, message: string) {
+  constructor(message: string) {
     super(message);
     this.name = "CaptureAccessError";
-    this.sourceName = sourceName;
   }
 }
 
@@ -247,7 +244,6 @@ function assertAuthenticatedCapture({
 
   if (isBlockedCaptureAccess(browser, getSourceAccessRegexps(sourceName))) {
     throw new CaptureAccessError(
-      sourceName,
       `Capture failed for ${sourceName}: authentication or feed access was not confirmed`,
     );
   }
@@ -259,7 +255,6 @@ function assertFeedPageAccessible({
 }: CaptureAccessContext): void {
   if (isBlockedCaptureAccess(browser, getSourceAccessRegexps(sourceName))) {
     throw new CaptureAccessError(
-      sourceName,
       `Capture failed for ${sourceName}: blocked page state was detected before extraction`,
     );
   }
@@ -276,7 +271,6 @@ function assertFeedUrlAccessible({
     )
   ) {
     throw new CaptureAccessError(
-      sourceName,
       `Capture failed for ${sourceName}: blocked page state was detected before extraction`,
     );
   }
@@ -296,11 +290,11 @@ function isBlockedCaptureAccess(
 }
 
 function matchesAnyPattern(
-  patterns: RegExp[] | undefined,
+  patterns: RegExp[],
   value: string | null | undefined,
 ): boolean {
   const text = value || "";
-  return Boolean(patterns?.some((pattern) => pattern.test(text)));
+  return patterns.some((pattern) => pattern.test(text));
 }
 
 export {

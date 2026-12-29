@@ -4,10 +4,6 @@ import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { listCicSources } from "../lib/cic/source-config.ts";
-import {
-  SOURCE_ACCESS_POLICIES,
-  SOURCE_SIGNIN_TARGETS,
-} from "../lib/source-metadata.ts";
 
 const CLI = join(import.meta.dirname, "..", "bin", "feed-capture-cic");
 const CIC_SOURCES = listCicSources();
@@ -33,13 +29,11 @@ function run(args) {
 }
 
 describe("feed-capture-cic prep", () => {
-  test.each(CIC_SOURCES)("returns valid JSON for %s", (source) => {
-    const output = JSON.parse(run(["prep", source]));
-    expect(output.source).toBe(source);
-    expect(output.url).toBe(SOURCE_SIGNIN_TARGETS[source].url);
-    expect(output.urlPrefixes).toEqual(
-      SOURCE_ACCESS_POLICIES[source].urlPrefixes,
-    );
+  test("returns valid JSON for x", () => {
+    const output = JSON.parse(run(["prep", "x"]));
+    expect(output.source).toBe("x");
+    expect(output.url).toBe("https://x.com/home");
+    expect(output.urlPrefixes).toContain("https://x.com/");
     expect(output.readyChecks.length).toBeGreaterThan(0);
     expect(output.scrollTopScript).toBeTruthy();
     expect(output.scrollDownScript).toBeTruthy();

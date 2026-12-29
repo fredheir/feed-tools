@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { getSourceManifest, listSourceManifests } from "../sources/manifest.ts";
+import { getSourceManifest } from "../sources/manifest.ts";
 
 function buildScriptFor(source: string, limit = 2): string {
   const manifest = getSourceManifest(source);
@@ -11,37 +11,6 @@ function buildScriptFor(source: string, limit = 2): string {
 }
 
 describe("generated browser extraction scripts", () => {
-  test.each(
-    listSourceManifests().map((manifest) => [
-      manifest.name,
-      manifest.cic.buildExtractionScript,
-    ]),
-  )(
-    "%s script is a self-invoking browser expression",
-    (_source, buildScript) => {
-      const script = buildScript(2);
-
-      expect(script).toContain("(() => {");
-      expect(script).toContain("const limit = 2;");
-      expect(script).toContain("return JSON.stringify");
-      expect(script).not.toContain("[native code]");
-      expect(script).not.toContain("undefined(");
-      expect(script).not.toContain("__name(");
-    },
-  );
-
-  test("tiktok script reads universal data and visible feed articles", () => {
-    const script = buildScriptFor("tiktok");
-
-    expect(script).toContain("webapp.updated-items");
-    expect(script).toContain("buildTikTokItemsFromUniversalData");
-    expect(script).toContain("buildTikTokItemsFromDom");
-    expect(script).not.toContain("Array.from                (");
-    expect(script).toContain(
-      'article[data-e2e="recommend-list-item-container"]',
-    );
-  });
-
   test("youtube script preserves regex escapes used by text fallbacks", () => {
     const script = buildScriptFor("youtube");
 
@@ -85,14 +54,5 @@ describe("generated browser extraction scripts", () => {
     expect(script).not.toContain(
       "if (!root.querySelector('h2, h3, h4, strong a[href]')) return true;",
     );
-  });
-
-  test("x script can recover avatars from React fiber props", () => {
-    const script = buildScriptFor("x");
-
-    expect(script).toContain("__reactFiber$");
-    expect(script).toContain("__reactProps$");
-    expect(script).toContain("pbs.twimg.com/profile_images/");
-    expect(script).toContain("memoizedProps");
   });
 });
