@@ -13,7 +13,6 @@ import {
 import { loadConfig, getCurationPreferences } from "./config.ts";
 import { applyMask } from "./mask.ts";
 import { renderDocument } from "./render/html.ts";
-import { resolveSelectionList } from "./selection.ts";
 import { createBrowserSession } from "./browser.ts";
 import { assertFeedDocument } from "./item-shape.ts";
 import type { FeedDocument } from "./types.ts";
@@ -137,10 +136,9 @@ let document: FeedDocument = rawDocument;
 const config = loadConfig();
 const curation = getCurationPreferences(config);
 const allocation = loadAllocationFromDocument(document);
-const selection = pickSpec ? resolveSelectionList(document, pickSpec) : "all";
 document = applyMask(document, {
   ...(summary ? { summary } : {}),
-  tabs: groupPickedRowsByCategory(document, allocation, selection, {
+  tabs: groupPickedRowsByCategory(document, allocation, pickSpec || "all", {
     fallbackCategory: curation.fallback_category || "Other",
     preferredCategories: curation.preferred_categories || [],
   }),

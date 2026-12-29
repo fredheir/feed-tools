@@ -243,4 +243,65 @@ describe("feed-render", () => {
     expect(html).toContain('src="var/render-shadow.jpg"');
     expect(html).not.toContain(repoRoot.replaceAll("&", "&amp;"));
   });
+
+  test("picks numeric-string item ids by row without double-resolving", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-render-cli-"));
+    tempDirs.push(dir);
+    const configPath = writeTestConfig(repoRoot);
+    const inputPath = path.join(dir, "feed.json");
+    const outputPath = path.join(dir, "feed.html");
+
+    fs.writeFileSync(
+      inputPath,
+      JSON.stringify(
+        {
+          schema_version: 1,
+          source: "x",
+          captured_at: "2026-04-22T10:00:00Z",
+          items: [
+            {
+              id: "100",
+              source: "x",
+              index: 1,
+              url: "https://x.com/a/status/100",
+              author: { handle: "@first" },
+              content: { text: "FIRST_ROW_ID_100" },
+              stats: {},
+              media: [],
+              cards: [],
+              thread: {},
+            },
+            {
+              id: "200",
+              source: "x",
+              index: 2,
+              url: "https://x.com/a/status/200",
+              author: { handle: "@second" },
+              content: { text: "SECOND_ROW_ID_200" },
+              stats: {},
+              media: [],
+              cards: [],
+              thread: {},
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    );
+
+    execFileSync(
+      process.execPath,
+      ["./bin/feed-render", inputPath, outputPath, "--pick", "1", "--no-open"],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: withConfigEnv(configPath),
+      },
+    );
+
+    const html = fs.readFileSync(outputPath, "utf8");
+    expect(html).toContain("FIRST_ROW_ID_100");
+    expect(html).not.toContain("SECOND_ROW_ID_200");
+  });
 });

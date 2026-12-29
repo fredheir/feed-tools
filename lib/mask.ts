@@ -276,19 +276,7 @@ function expandThreadSelection(
       }
     }
 
-    const componentIdSet = new Set<string>();
-    const componentIds: string[] = [];
-    for (const id of orderedIds) {
-      if (!component.has(id) || componentIdSet.has(id)) continue;
-      componentIds.push(id);
-      componentIdSet.add(id);
-    }
-    for (const id of component) {
-      if (componentIdSet.has(id)) continue;
-      componentIds.push(id);
-      componentIdSet.add(id);
-    }
-    for (const id of componentIds) {
+    for (const id of orderedIds.filter((id) => component.has(id))) {
       if (seen.has(id)) continue;
       expandedIds.push(id);
       seen.add(id);
@@ -314,15 +302,9 @@ function assertSingularMaskSelection(mask: FeedMask | RawFeedMask): void {
 }
 
 function expandMask(
-  document: FeedDocument,
-  mask: FeedMask | RawFeedMask,
+  normalizedMask: FeedMask,
+  context: ExpansionContext,
 ): FeedMask {
-  const normalizedMask = normalizeMask(mask) as FeedMask;
-  if (!hasMaskTabs(normalizedMask) && !hasMaskItemIds(normalizedMask)) {
-    return normalizedMask;
-  }
-
-  const context = buildExpansionContext(document);
   const normalizedTabs = normalizeMaskTabs(normalizedMask);
 
   if (normalizedTabs.length > 0) {
@@ -351,14 +333,13 @@ function applyMask(
   if (!mask) return document;
   assertFeedDocument(document, "applyMask");
 
-  const expandedMask = expandMask(document, mask);
-
-  const itemByKey = new Map<string, FeedItem>();
-  for (const item of document.items) {
-    for (const key of getItemMaskKeys(item)) {
-      itemByKey.set(String(key), item);
-    }
+  const normalizedMask = normalizeMask(mask) as FeedMask;
+  if (!hasMaskTabs(normalizedMask) && !hasMaskItemIds(normalizedMask)) {
+    return { ...document, mask: normalizedMask };
   }
+
+  const context = buildExpansionContext(document);
+  const expandedMask = expandMask(normalizedMask, context);
 
   const includeIds = collectMaskIdentifiers(expandedMask);
   if (includeIds.length === 0) {
@@ -373,7 +354,7 @@ function applyMask(
       seen.add(id);
       return true;
     })
-    .map((id) => itemByKey.get(id))
+    .map((id) => context.itemByKey.get(id))
     .filter((item): item is FeedItem => Boolean(item));
 
   return {

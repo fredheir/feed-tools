@@ -352,4 +352,63 @@ describe("applyMask", () => {
       "x:reply",
     ]);
   });
+
+  test("orders expanded multi-thread components by thread order while preserving seed order and deduplicating", () => {
+    const doc = {
+      schema_version: 1,
+      source: "x",
+      captured_at: "2026-04-01T00:00:00Z",
+      items: [
+        {
+          id: "x:t1-child",
+          source: "x",
+          index: 2,
+          url: "https://x.com/a/status/2",
+          thread: {},
+        },
+        {
+          id: "x:t2-child",
+          source: "x",
+          index: 4,
+          url: "https://x.com/b/status/4",
+          thread: {},
+        },
+        {
+          id: "x:t1-root",
+          source: "x",
+          index: 1,
+          url: "https://x.com/a/status/1",
+          thread: { child_candidate_url: "https://x.com/a/status/2" },
+        },
+        {
+          id: "x:t2-root",
+          source: "x",
+          index: 3,
+          url: "https://x.com/b/status/3",
+          thread: { child_candidate_url: "https://x.com/b/status/4" },
+        },
+      ],
+    };
+
+    const masked = applyMask(doc, {
+      item_ids: ["x:t2-child", "x:t1-child", "x:t2-root"],
+    });
+
+    expect(masked.items.map((item) => item.id)).toEqual([
+      "x:t2-root",
+      "x:t2-child",
+      "x:t1-root",
+      "x:t1-child",
+    ]);
+    expect(masked.mask.item_ids).toEqual([
+      "x:t2-root",
+      "x:t2-child",
+      "x:t1-root",
+      "x:t1-child",
+    ]);
+
+    const summaryOnly = applyMask(doc, { summary: "Highlights" });
+    expect(summaryOnly.items).toEqual(doc.items);
+    expect(summaryOnly.mask).toEqual({ summary: "Highlights" });
+  });
 });
