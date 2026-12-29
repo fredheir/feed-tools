@@ -38,11 +38,6 @@ interface CaptureAccessContext {
   document?: FeedDocument;
 }
 
-interface CaptureAccessPolicy {
-  blockedUrlPatterns?: RegExp[];
-  blockedTextPatterns?: RegExp[];
-}
-
 class CaptureAccessError extends Error {
   sourceName: string;
 
@@ -243,17 +238,14 @@ async function runSourceCapture(
   });
 }
 
-function assertAuthenticatedCapture(
-  {
-    sourceName,
-    browser,
-    document,
-  }: CaptureAccessContext & { document: FeedDocument },
-  options?: CaptureAccessPolicy,
-): void {
+function assertAuthenticatedCapture({
+  sourceName,
+  browser,
+  document,
+}: CaptureAccessContext & { document: FeedDocument }): void {
   if (document.items.length > 0) return;
 
-  if (isBlockedCaptureAccess(browser, accessPolicyFor(sourceName, options))) {
+  if (isBlockedCaptureAccess(browser, getSourceAccessRegexps(sourceName))) {
     throw new CaptureAccessError(
       sourceName,
       `Capture failed for ${sourceName}: authentication or feed access was not confirmed`,
@@ -261,11 +253,11 @@ function assertAuthenticatedCapture(
   }
 }
 
-function assertFeedPageAccessible(
-  { sourceName, browser }: CaptureAccessContext,
-  options?: CaptureAccessPolicy,
-): void {
-  if (isBlockedCaptureAccess(browser, accessPolicyFor(sourceName, options))) {
+function assertFeedPageAccessible({
+  sourceName,
+  browser,
+}: CaptureAccessContext): void {
+  if (isBlockedCaptureAccess(browser, getSourceAccessRegexps(sourceName))) {
     throw new CaptureAccessError(
       sourceName,
       `Capture failed for ${sourceName}: blocked page state was detected before extraction`,
@@ -273,13 +265,13 @@ function assertFeedPageAccessible(
   }
 }
 
-function assertFeedUrlAccessible(
-  { sourceName, browser }: CaptureAccessContext,
-  options?: { blockedUrlPatterns?: RegExp[] },
-): void {
+function assertFeedUrlAccessible({
+  sourceName,
+  browser,
+}: CaptureAccessContext): void {
   if (
     matchesAnyPattern(
-      accessPolicyFor(sourceName, options).blockedUrlPatterns,
+      getSourceAccessRegexps(sourceName).blockedUrlPatterns,
       browser.getCurrentUrl(),
     )
   ) {
@@ -290,16 +282,12 @@ function assertFeedUrlAccessible(
   }
 }
 
-function accessPolicyFor(
-  sourceName: FeedSourceName,
-  override?: CaptureAccessPolicy,
-): CaptureAccessPolicy {
-  return override ?? getSourceAccessRegexps(sourceName);
-}
-
 function isBlockedCaptureAccess(
   browser: CaptureAccessContext["browser"],
-  { blockedUrlPatterns = [], blockedTextPatterns = [] }: CaptureAccessPolicy,
+  {
+    blockedUrlPatterns,
+    blockedTextPatterns,
+  }: { blockedUrlPatterns: RegExp[]; blockedTextPatterns: RegExp[] },
 ): boolean {
   return (
     matchesAnyPattern(blockedUrlPatterns, browser.getCurrentUrl()) ||

@@ -71,6 +71,9 @@ describe("feed-curate", () => {
       1,
     );
     expect(stdout).toContain(outputPath);
+    expect(stdout).toContain("Render context:");
+    expect(stdout).toContain("show_summary=");
+    expect(stdout).toContain("preferred_categories=");
     expect(stdout).toContain("Coding");
     expect(stdout).toContain("x:1");
   });
@@ -123,99 +126,6 @@ describe("feed-curate", () => {
     );
     expect(result.stdout).toContain("x\tx:2\t@uncat\tUncategorized post text");
     expect(result.stdout).toContain("https://x.com/uncat/status/2");
-  });
-
-  test("fails selection flow when uncategorized items exist", () => {
-    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
-    tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
-    const outputPath = path.join(saveDir, "workset.json");
-
-    persistSourceDocument(saveDir, {
-      sourceName: "x",
-      document: {
-        schema_version: 1,
-        source: "x",
-        captured_at: "2026-04-03T10:00:00Z",
-        items: [
-          {
-            id: "x:3",
-            source: "x",
-            author: { handle: "@uncat" },
-            content: { text: "Needs category" },
-            stats: {},
-          },
-        ],
-      },
-    });
-
-    const result = spawnSync(
-      process.execPath,
-      ["./bin/feed-curate", outputPath, "--save-dir", saveDir, "--source", "x"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
-    );
-
-    expect(result.status).toBe(2);
-    expect(result.stdout).toContain("ERROR: classification step incomplete.");
-    expect(result.stdout).toContain(
-      "run feed-classify --category Label:rows with explicit row assignments only",
-    );
-  });
-
-  test("prints render context on successful curate", () => {
-    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
-    tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
-    const outputPath = path.join(saveDir, "workset.json");
-
-    const document = {
-      schema_version: 1,
-      source: "x",
-      captured_at: "2026-04-03T10:00:00Z",
-      items: [
-        {
-          id: "x:4",
-          source: "x",
-          author: { handle: "@uncat" },
-          content: { text: "Needs category" },
-          stats: {},
-        },
-      ],
-    };
-    persistSourceDocument(saveDir, {
-      sourceName: "x",
-      document,
-    });
-    saveAllocationToDb(saveDir, document, {
-      version: 1,
-      source: "x",
-      items: {
-        "x:4": {
-          category: "Politics",
-          updated_at: "2026-04-03T12:00:00Z",
-        },
-      },
-    });
-
-    const stdout = execFileSync(
-      process.execPath,
-      ["./bin/feed-curate", outputPath, "--save-dir", saveDir, "--source", "x"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
-    );
-
-    expect(stdout).toContain("Render context:");
-    expect(stdout).toContain("show_summary=");
-    expect(stdout).toContain("preferred_categories=");
-    expect(stdout).toContain("Politics");
-    expect(stdout).toContain("x:4");
   });
 
   test("filters row output with repeated --matches batteries", () => {

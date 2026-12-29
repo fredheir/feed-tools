@@ -6,11 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, test } from "vitest";
 
-import {
-  findCookieStores,
-  getSigninStatus,
-  launchChrome,
-} from "../lib/signin-service.ts";
+import { getSigninStatus, launchChrome } from "../lib/signin-service.ts";
 
 const tempDirs: string[] = [];
 
@@ -46,15 +42,6 @@ afterEach(() => {
 });
 
 describe("feed-signin helpers", () => {
-  test("finds cookie stores under the Chrome profile", () => {
-    const profile = makeTempDir("feed-profile-");
-    const store = path.join(profile, "Default", "Network", "Cookies");
-    fs.mkdirSync(path.dirname(store), { recursive: true });
-    fs.writeFileSync(store, "");
-
-    expect(findCookieStores(profile)).toEqual([store]);
-  });
-
   test("requires an authenticated cookie name on an expected domain", () => {
     const profile = makeTempDir("feed-signin-");
     writeCookieStore(path.join(profile, "Default", "Cookies"), [
@@ -138,7 +125,7 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
           sources: [],
           cdpPort: String(port),
           chromeBin: process.execPath,
-          profileDir: fs.mkdtempSync(path.join(os.tmpdir(), "feed-profile-")),
+          profileDir: makeTempDir("feed-profile-"),
           logPath: path.join(os.tmpdir(), "feed-chrome.log"),
         }),
       ).toThrow(/occupied by a non-CDP browser endpoint/);

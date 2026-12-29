@@ -39,31 +39,14 @@ function sleepMilliseconds(milliseconds: number): void {
 }
 
 function buildWaitArgs(
-  kind: "milliseconds" | "load" | "url" | "text" | "function" | "selector",
+  kind: "milliseconds" | "function",
   value: string | number,
   timeoutMs: number | null,
 ): string[] {
-  const args = ["wait"];
-  switch (kind) {
-    case "milliseconds":
-      args.push(String(value));
-      break;
-    case "load":
-      args.push("--load", String(value));
-      break;
-    case "url":
-      args.push("--url", String(value));
-      break;
-    case "text":
-      args.push("--text", String(value));
-      break;
-    case "function":
-      args.push("--fn", String(value));
-      break;
-    case "selector":
-      args.push(String(value));
-      break;
-  }
+  const args =
+    kind === "milliseconds"
+      ? ["wait", String(value)]
+      : ["wait", "--fn", String(value)];
   if (
     typeof timeoutMs === "number" &&
     Number.isInteger(timeoutMs) &&
@@ -248,10 +231,6 @@ function createBrowserSession(
     return run(["get", "url"]).replace(/\r/g, "");
   }
 
-  function getTitle(): string {
-    return run(["get", "title"]).replace(/\r/g, "");
-  }
-
   function listTabs(): BrowserTab[] {
     return parseBrowserTabList(run(["tab", "list", "--json"]));
   }
@@ -268,38 +247,6 @@ function createBrowserSession(
     run(buildWaitArgs("milliseconds", milliseconds, null));
   }
 
-  function waitForLoad(
-    state = "networkidle",
-    timeoutMs: number | null = null,
-  ): void {
-    run(buildWaitArgs("load", state, timeoutMs));
-  }
-
-  function tryWaitForLoad(
-    state = "networkidle",
-    timeoutMs: number | null = null,
-  ): boolean {
-    return waitOrTimeout(() => waitForLoad(state, timeoutMs));
-  }
-
-  function waitForUrl(
-    urlPattern: string,
-    timeoutMs: number | null = null,
-  ): void {
-    run(buildWaitArgs("url", urlPattern, timeoutMs));
-  }
-
-  function waitForText(text: string, timeoutMs: number | null = null): void {
-    run(buildWaitArgs("text", text, timeoutMs));
-  }
-
-  function tryWaitForText(
-    text: string,
-    timeoutMs: number | null = null,
-  ): boolean {
-    return waitOrTimeout(() => waitForText(text, timeoutMs));
-  }
-
   function waitForFunction(
     expression: string,
     timeoutMs: number | null = null,
@@ -311,24 +258,13 @@ function createBrowserSession(
     expression: string,
     timeoutMs: number | null = null,
   ): boolean {
-    return waitOrTimeout(() => waitForFunction(expression, timeoutMs));
-  }
-
-  function waitOrTimeout(wait: () => void): boolean {
     try {
-      wait();
+      waitForFunction(expression, timeoutMs);
       return true;
     } catch (error) {
       if (!isWaitTimeoutError(error)) throw error;
       return false;
     }
-  }
-
-  function waitForSelector(
-    selector: string,
-    timeoutMs: number | null = null,
-  ): void {
-    run(buildWaitArgs("selector", selector, timeoutMs));
   }
 
   function openPathOrUrl(target: string): void {
@@ -444,24 +380,15 @@ function createBrowserSession(
   }
 
   return {
-    options: browserOptions,
-    run,
     getCurrentUrl,
-    getTitle,
     listTabs,
     switchToTab,
     openNewTab,
     openPathOrUrl,
     reloadCurrentTab,
     waitMilliseconds,
-    waitForLoad,
-    tryWaitForLoad,
-    waitForUrl,
-    waitForText,
-    tryWaitForText,
     waitForFunction,
     tryWaitForFunction,
-    waitForSelector,
     ensureTab,
     ensureUrl,
     evalJson,

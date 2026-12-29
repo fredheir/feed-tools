@@ -1,25 +1,22 @@
 import { describe, expect, test } from "vitest";
 
-import { buildExtractionScript as buildBlueskyScript } from "../sources/bluesky/capture.ts";
-import { buildExtractionScript as buildFacebookScript } from "../sources/facebook/capture.ts";
-import { buildExtractionScript as buildInstagramScript } from "../sources/instagram/capture.ts";
-import { buildExtractionScript as buildLinkedInScript } from "../sources/linkedin/capture.ts";
-import { buildExtractionScript as buildTikTokScript } from "../sources/tiktok/capture.ts";
-import { buildExtractionScript as buildXScript } from "../sources/x/capture.ts";
-import { buildExtractionScript as buildYouTubeScript } from "../sources/youtube/capture.ts";
+import { getSourceManifest, listSourceManifests } from "../sources/manifest.ts";
 
-const scripts = {
-  bluesky: buildBlueskyScript,
-  facebook: buildFacebookScript,
-  instagram: buildInstagramScript,
-  linkedin: buildLinkedInScript,
-  tiktok: buildTikTokScript,
-  x: buildXScript,
-  youtube: buildYouTubeScript,
-};
+function buildScriptFor(source: string, limit = 2): string {
+  const manifest = getSourceManifest(source);
+  if (!manifest) {
+    throw new Error(`Missing manifest for ${source}`);
+  }
+  return manifest.cic.buildExtractionScript(limit);
+}
 
 describe("generated browser extraction scripts", () => {
-  test.each(Object.entries(scripts))(
+  test.each(
+    listSourceManifests().map((manifest) => [
+      manifest.name,
+      manifest.cic.buildExtractionScript,
+    ]),
+  )(
     "%s script is a self-invoking browser expression",
     (_source, buildScript) => {
       const script = buildScript(2);
@@ -34,7 +31,7 @@ describe("generated browser extraction scripts", () => {
   );
 
   test("tiktok script reads universal data and visible feed articles", () => {
-    const script = buildTikTokScript(2);
+    const script = buildScriptFor("tiktok");
 
     expect(script).toContain("webapp.updated-items");
     expect(script).toContain("buildTikTokItemsFromUniversalData");
@@ -46,7 +43,7 @@ describe("generated browser extraction scripts", () => {
   });
 
   test("youtube script preserves regex escapes used by text fallbacks", () => {
-    const script = buildYouTubeScript(2);
+    const script = buildScriptFor("youtube");
 
     expect(script).toContain(String.raw`/(\d[\d.,KMBmkmb]*\s+views?)/i`);
     expect(script).toContain(String.raw`/\bSponsored\b/i`);
@@ -54,7 +51,7 @@ describe("generated browser extraction scripts", () => {
   });
 
   test("facebook script does not treat group home links as post permalinks", () => {
-    const script = buildFacebookScript(2);
+    const script = buildScriptFor("facebook");
 
     expect(script).toContain(
       String.raw`\/groups\/[^/]+\/(?:posts|permalink)\/[^/?#]+$`,
@@ -69,7 +66,7 @@ describe("generated browser extraction scripts", () => {
   });
 
   test("facebook script keeps roots that only expose the plain author-link fallback", () => {
-    const script = buildFacebookScript(2);
+    const script = buildScriptFor("facebook");
 
     expect(script).toContain("function pickPlainAuthorLink(root)");
     expect(script).toContain("function isPlainProfileHref(href)");
@@ -91,7 +88,7 @@ describe("generated browser extraction scripts", () => {
   });
 
   test("x script can recover avatars from React fiber props", () => {
-    const script = buildXScript(2);
+    const script = buildScriptFor("x");
 
     expect(script).toContain("__reactFiber$");
     expect(script).toContain("__reactProps$");

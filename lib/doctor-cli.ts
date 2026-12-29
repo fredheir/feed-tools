@@ -4,21 +4,8 @@ import {
   DEFAULT_CDP_PORTS,
   type CheckResult,
   type ConfigResult,
-  detectSandboxSignals,
-  isSshPrivateKeyFilename,
-  isSshRemote,
-  recommendedBrowserConfig,
-  redactRemoteUrl,
   runDoctor,
 } from "./doctor-service.ts";
-
-export {
-  detectSandboxSignals,
-  isSshPrivateKeyFilename,
-  isSshRemote,
-  recommendedBrowserConfig,
-  redactRemoteUrl,
-};
 
 function usage(): never {
   console.log(

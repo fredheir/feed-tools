@@ -74,22 +74,11 @@ export function printRowsWithAllocation(
   allocation: FeedAllocation | null,
   options: {
     limit?: number | null;
-    unclassifiedOnly?: boolean;
     fallbackCategory?: string;
   } = {},
 ): string {
-  const {
-    limit,
-    unclassifiedOnly = false,
-    fallbackCategory = "Other",
-  } = options;
-  let rows = buildRows(document);
-  if (unclassifiedOnly) {
-    rows = rows.filter(
-      ({ item }) =>
-        !item.id || !allocation?.items || !allocation.items[item.id]?.category,
-    );
-  }
+  const { limit, fallbackCategory = "Other" } = options;
+  const rows = buildRows(document);
   const selectedRows = hasPositiveLimit(limit) ? rows.slice(0, limit) : rows;
   return selectedRows
     .map(({ row, item }) => {
