@@ -174,8 +174,8 @@ function probeVideoCodec(filePath: string): VideoProbeResult {
 
 function ensureBrowserPlayableVideo(
   filePath: string,
+  probed: VideoProbeResult = probeVideoCodec(filePath),
 ): BrowserPlayableVideoResult {
-  const probed = probeVideoCodec(filePath);
   if (!probed.ok) {
     return { ok: false, reason: probed.reason };
   }
@@ -245,7 +245,7 @@ function findReusableVideoDownload(
   assetsDir: string,
   prefix: string,
   hash: string,
-): string | null {
+): { filePath: string; probe: VideoProbeResult } | null {
   const needle = `${prefix}-${hash}.`;
   const candidates = fs
     .readdirSync(assetsDir)
@@ -254,13 +254,12 @@ function findReusableVideoDownload(
     .sort((left, right) => left.localeCompare(right));
 
   for (const candidate of candidates) {
-    const probed = probeVideoCodec(candidate);
-    if (probed.ok) return candidate;
-    if (probed.reason.includes("no video codec")) {
+    const probe = probeVideoCodec(candidate);
+    if (!probe.ok && probe.reason.includes("no video codec")) {
       removeStaleVideoDownload(candidate);
       continue;
     }
-    return candidate;
+    return { filePath: candidate, probe };
   }
   return null;
 }
@@ -278,13 +277,16 @@ async function downloadMediaVideo(
     if (!videoUrl) {
       throw new Error("Video capture expected a resolvable source URL");
     }
-    const downloadedVideo = downloadVideoWithYtDlp(
-      videoUrl,
-      `video-${item.index}`,
-      assetsDir,
-      { useCookies: shouldUseCookiesForVideo(item) },
-    );
-    const preparedVideo = ensureBrowserPlayableVideo(downloadedVideo);
+    const prefix = `video-${item.index}`;
+    const hash = hashUrl(videoUrl);
+    const existing = findReusableVideoDownload(assetsDir, prefix, hash);
+    const preparedVideo = existing
+      ? ensureBrowserPlayableVideo(existing.filePath, existing.probe)
+      : ensureBrowserPlayableVideo(
+          downloadVideoWithYtDlp(videoUrl, prefix, hash, assetsDir, {
+            useCookies: shouldUseCookiesForVideo(item),
+          }),
+        );
     if (preparedVideo.ok) return preparedVideo.filePath;
     throw new Error(preparedVideo.reason);
   }
@@ -312,13 +314,10 @@ async function downloadMediaVideo(
 function downloadVideoWithYtDlp(
   url: string,
   prefix: string,
+  hash: string,
   assetsDir: string,
   options: { useCookies?: boolean } = {},
 ): string {
-  const hash = hashUrl(url);
-  const existing = findReusableVideoDownload(assetsDir, prefix, hash);
-  if (existing) return existing;
-
   const targetTemplate = path.join(assetsDir, `${prefix}-${hash}.%(ext)s`);
   const tool = getYtDlpCommand();
   if (!tool) {
