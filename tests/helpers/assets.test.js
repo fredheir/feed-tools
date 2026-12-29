@@ -11,6 +11,15 @@ const originalFetch = global.fetch;
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const originalPath = process.env.PATH || "";
 
+function assetResponse(contentType = "image/jpeg") {
+  return new Response(
+    ReadableStream.from([Uint8Array.of(1), Uint8Array.of(2, 3)]),
+    {
+      headers: { "content-type": contentType },
+    },
+  );
+}
+
 function prependFakeBin(commands) {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-bin-"));
   tempDirs.push(binDir);
@@ -44,20 +53,61 @@ afterEach(() => {
 });
 
 describe("downloadDocumentAssets", () => {
+  test("cancels failed responses without leaving a cached asset", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    const cancel = vi.fn();
+    global.fetch = vi.fn(
+      async () => new Response(new ReadableStream({ cancel }), { status: 503 }),
+    );
+    const document = {
+      items: [{ index: 1, media: [{ src: "https://example.com/photo.png" }] }],
+    };
+
+    await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
+      /503/,
+    );
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(fs.readdirSync(assetsDir)).toEqual([]);
+  });
+
+  test("discards interrupted streams and only reuses completed downloads", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    const document = {
+      items: [{ index: 1, media: [{ src: "https://example.com/photo.png" }] }],
+    };
+    let sent = false;
+    const interrupted = new ReadableStream({
+      pull(controller) {
+        if (sent) throw new Error("interrupted");
+        controller.enqueue(Uint8Array.of(9));
+        sent = true;
+      },
+    });
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(interrupted))
+      .mockResolvedValueOnce(assetResponse("image/png"));
+
+    await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
+      /interrupted/,
+    );
+    expect(fs.readdirSync(assetsDir)).toEqual([]);
+
+    const retry = await downloadDocumentAssets(document, assetsDir);
+    const cached = await downloadDocumentAssets(document, assetsDir);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(cached).toEqual(retry);
+    expect(fs.readFileSync(cached.items[0].media[0].local_src)).toEqual(
+      Buffer.from([1, 2, 3]),
+    );
+  });
+
   test("downloads author, media, and card assets into the assets directory", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/png" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([1, 2, 3]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse("image/png"));
 
     const document = {
       items: [
@@ -124,17 +174,7 @@ describe("downloadDocumentAssets", () => {
     tempDirs.push(assetsDir);
     global.fetch = vi.fn(async (url) => {
       if (String(url).includes("profile")) {
-        return {
-          ok: true,
-          headers: {
-            get(name) {
-              return name === "content-type" ? "image/png" : null;
-            },
-          },
-          async arrayBuffer() {
-            return Uint8Array.from([1, 2, 3]).buffer;
-          },
-        };
+        return assetResponse("image/png");
       }
       throw new Error("offline");
     });
@@ -170,14 +210,8 @@ describe("downloadDocumentAssets", () => {
     );
     global.fetch = vi.fn(async () => ({
       ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
+      headers: new Headers({ "content-type": "image/jpeg" }),
+      body: ReadableStream.from([Uint8Array.of(4), Uint8Array.of(5, 6)]),
     }));
 
     const downloadedVideo = hashedAssetPath(
@@ -236,17 +270,7 @@ describe("downloadDocumentAssets", () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
     prependFakeBin(["yt-dlp", "ffprobe", "ffmpeg"]);
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse());
 
     const staleAudio = hashedAssetPath(
       assetsDir,
@@ -313,17 +337,7 @@ describe("downloadDocumentAssets", () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
     prependFakeBin(["yt-dlp", "ffprobe", "ffmpeg"]);
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse());
 
     const downloadedVideo = hashedAssetPath(
       assetsDir,
@@ -387,18 +401,9 @@ describe("downloadDocumentAssets", () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
     prependFakeBin(["yt-dlp", "ffprobe", "ffmpeg"]);
-    global.fetch = vi.fn(async (url) => ({
-      ok: true,
-      headers: {
-        get(name) {
-          if (name !== "content-type") return null;
-          return String(url).includes(".mp4") ? "video/mp4" : "image/jpeg";
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([7, 8, 9]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async (url) =>
+      assetResponse(String(url).includes(".mp4") ? "video/mp4" : "image/jpeg"),
+    );
     vi.spyOn(childProcess, "execFileSync").mockImplementation(
       (command, args) => {
         const joined = [command, ...(args || [])].join(" ");
@@ -458,17 +463,7 @@ describe("downloadDocumentAssets", () => {
       return `${downloadedVideo}\n`;
     });
 
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse());
 
     const document = {
       items: [

@@ -392,14 +392,24 @@ async function download(
   if (existing) return path.join(assetsDir, existing);
 
   const response = await fetch(url);
-  if (!response.ok)
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
     throw new Error(`failed to download ${url}: ${response.status}`);
+  }
 
   const ext =
     extFromContentType(response.headers.get("content-type")) || extFromUrl(url);
   const target = path.join(assetsDir, `${prefix}-${hash}${ext}`);
-  await fsPromises.writeFile(target, Buffer.from(await response.arrayBuffer()));
-  return target;
+  // A partial download must never match the cache lookup, even across concurrent captures.
+  const temporary = path.join(assetsDir, `.download-${crypto.randomUUID()}`);
+  try {
+    await fsPromises.writeFile(temporary, response.body, { flag: "wx" });
+    await fsPromises.rename(temporary, target);
+    return target;
+  } catch (error) {
+    await fsPromises.rm(temporary, { force: true });
+    throw error;
+  }
 }
 
 async function downloadDocumentAssets(
