@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 env:
   MARKOLO_SHARED_STANDARDS_REF: 90b25c63413bbf952e94a0efa1f3d215b39f0e09
@@ -21,34 +20,17 @@ jobs:
   contract:
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
-    env:
-      SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS: "72"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Load shared private Git auth action
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Markolo-Research/markolo-shared
-          ref: c510be80b51b4039a97f3f2d448793b1ad2c2999
-          path: .repo-standards/private-github
-          sparse-checkout: scripts/ci/private-github
-          sparse-checkout-cone-mode: false
-          token: ${{ secrets.PACKAGES_TOKEN }}
-          persist-credentials: false
-      - name: Configure private Git auth
-        uses: ./.repo-standards/private-github/scripts/ci/private-github
-        with:
-          token: ${{ secrets.PACKAGES_TOKEN }}
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          check-latest: true
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+
       - name: Load shared repo standards
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,24 +41,29 @@ jobs:
           persist-credentials: false
       - name: Set shared repo standards path
         run: echo "REPO_STANDARDS_LOCAL=$GITHUB_WORKSPACE/.repo-standards/markolo-shared" >> "$GITHUB_ENV"
-      - name: Install Safe Chain
-        run: scripts/guards/_repo-standards safe-chain-install
-      - name: Install Bun for git-hosted slop-scan
-        run: |
-          bun_target=1.4.4
-          if [[ "$(bun --version 2>/dev/null)" != "$bun_target" ]]; then
-            bun_prefix="$RUNNER_TEMP/bun"
-            npm install --global --prefix "$bun_prefix" --allow-scripts=bun "bun@$bun_target"
-            export PATH="$bun_prefix/bin:$PATH"
-            echo "$bun_prefix/bin" >> "$GITHUB_PATH"
-          fi
-          test "$(bun --version)" = "$bun_target"
-      - run: pnpm install --frozen-lockfile
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - name: Install repo guard tools
-        run: scripts/ci/just --version
+      - name: Locate compiled tools
+        id: tools
+        run: |
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+          echo "gobin=$(go env GOPATH)/bin" >> "$GITHUB_OUTPUT"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Cache compiled Bash and actionlint
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
+        with:
+          key: contract-tools-${{ steps.tools.outputs.image }}-${{ runner.arch }}-${{ env.MARKOLO_SHARED_STANDARDS_REF }}
+          path: |
+            ${{ runner.temp }}/contract-bash
+            ${{ steps.tools.outputs.gobin }}/actionlint
+      - name: Restore compiled Bash when available
+        run: |
+          if [[ -x "$RUNNER_TEMP/contract-bash" ]]; then
+            sudo install -m 755 "$RUNNER_TEMP/contract-bash" /usr/local/bin/bash
+          fi
       - name: Install canonical Bash runtime
         run: .repo-standards/markolo-shared/scripts/ci/install-bash
+      - name: Save the verified runtime
+        run: cp -L /bin/bash "$RUNNER_TEMP/contract-bash"
       - run: scripts/ci/just doctor
