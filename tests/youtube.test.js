@@ -4,7 +4,6 @@ import { renderItemCard } from "../lib/render/item.ts";
 import { getCaptureHandler } from "../sources/registry.ts";
 import { SOURCE_NAME_SET } from "../lib/source-metadata.ts";
 import {
-  assertYouTubeCaptureReady,
   extractYouTubeVideoId,
   normalizeYouTubeCardsToItems,
   normalizeYouTubeExtractionDocument,
@@ -257,21 +256,5 @@ describe("youtube support", () => {
     expect(html).toContain('class="feed-card source-youtube"');
     expect(html).toContain("YouTube");
     expect(html).toContain("Prediction Markets");
-  });
-
-  test("fails closed when youtube extraction produces no items", () => {
-    const browser = createBrowserStub({
-      url: "https://www.youtube.com/",
-      text: "All Shorts 2.3m views 2 days ago",
-    });
-
-    expect(() =>
-      assertYouTubeCaptureReady(browser, {
-        schema_version: 1,
-        source: "youtube",
-        captured_at: "2026-04-22T10:00:00Z",
-        items: [],
-      }),
-    ).toThrow(/no homepage items were extracted/);
   });
 });

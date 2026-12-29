@@ -1,5 +1,7 @@
 import { createBrowserSession } from "./browser.ts";
 import { collectUniqueItems } from "./feed-item-collection.ts";
+import { assertAuthenticatedCapture } from "./source-capture.ts";
+import type { FeedSourceName } from "./source-metadata.ts";
 import type {
   BrowserSession,
   FeedBrowserConfig,
@@ -21,15 +23,12 @@ interface BrowserFeedCaptureContext {
 }
 
 interface BrowserFeedCaptureOptions {
-  sourceName: string;
+  sourceName: FeedSourceName;
   limit?: number;
   browserOptions?: FeedBrowserConfig;
   createSession?: (browserOptions: FeedBrowserConfig) => BrowserSession;
   prepareFeed: (browser: BrowserSession) => void | Promise<void>;
   captureBatch: (context: BrowserFeedCaptureContext) => void | Promise<void>;
-  afterCapture?: (
-    context: BrowserFeedCaptureContext & { document: FeedDocument },
-  ) => void | Promise<void>;
 }
 
 async function captureBrowserFeed({
@@ -39,7 +38,6 @@ async function captureBrowserFeed({
   createSession = createBrowserSession,
   prepareFeed,
   captureBatch,
-  afterCapture,
 }: BrowserFeedCaptureOptions): Promise<FeedDocument> {
   const browser = createSession(browserOptions);
   const collectedItems: FeedItem[] = [];
@@ -71,7 +69,7 @@ async function captureBrowserFeed({
     captured_at: new Date().toISOString(),
     items: collectedItems.slice(0, limit),
   };
-  await afterCapture?.({ ...context, document });
+  assertAuthenticatedCapture({ sourceName, browser, document });
   return document;
 }
 

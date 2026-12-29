@@ -297,6 +297,13 @@ function accessPolicyFor(
   return override ?? getSourceAccessRegexps(sourceName);
 }
 
+function isFeedPageBlocked({
+  sourceName,
+  browser,
+}: CaptureAccessContext): boolean {
+  return isBlockedCaptureAccess(browser, getSourceAccessRegexps(sourceName));
+}
+
 function isBlockedCaptureAccess(
   browser: CaptureAccessContext["browser"],
   { blockedUrlPatterns = [], blockedTextPatterns = [] }: CaptureAccessPolicy,
@@ -320,6 +327,7 @@ export {
   assertAuthenticatedCapture,
   assertFeedPageAccessible,
   assertFeedUrlAccessible,
+  isFeedPageBlocked,
   normalizeDocument,
   persistCapturedDocument,
   runSourceCapture,

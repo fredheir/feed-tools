@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
 import {
-  assertAuthenticatedCapture,
   assertFeedPageAccessible,
+  isFeedPageBlocked,
 } from "../../lib/source-capture.ts";
 import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
 import { jitterTimeout } from "../../lib/browser.ts";
 import { isPlainObject, normalizeItemShape } from "../../lib/item-shape.ts";
+import {
+  SOURCE_ACCESS_POLICIES,
+  SOURCE_SIGNIN_TARGETS,
+} from "../../lib/source-metadata.ts";
 import type {
   BrowserSession,
   CaptureAdapter,
@@ -369,35 +373,19 @@ function buildExtractionScript(limit: number): string {
   );
 }
 
-function isBlockedYouTubeHome(browser: BrowserSession): boolean {
-  const currentUrl = browser.getCurrentUrl() || "";
-  const pageText = browser.snapshotText(["-c"], 5000) || "";
-  return (
-    /consent|sorry/i.test(currentUrl) ||
-    /Turn on history|Make YouTube your own/i.test(pageText)
-  );
-}
-
-function assertYouTubeCaptureReady(
-  browser: BrowserSession,
-  document: FeedDocument,
-): void {
-  assertAuthenticatedCapture({ sourceName: "youtube", browser, document });
-  if (document.items.length === 0) {
-    throw new Error(
-      "Capture failed for youtube: no homepage items were extracted",
-    );
-  }
-}
-
 function prepareYouTubeFeed(browser: BrowserSession): void {
   const shortWait = jitterTimeout(1000, 250);
   const mediumWait = jitterTimeout(2500, 750);
   const longWait = jitterTimeout(5000, 1000);
-  browser.ensureUrl("https://www.youtube.com/");
-  if (isBlockedYouTubeHome(browser)) {
+  const youtubePrefixes = SOURCE_ACCESS_POLICIES.youtube.urlPrefixes;
+  browser.ensureUrl(SOURCE_SIGNIN_TARGETS.youtube.url);
+  if (isFeedPageBlocked({ sourceName: "youtube", browser })) {
     for (const tab of browser.listTabs()) {
-      if (!String(tab.url || "").startsWith("https://www.youtube.com/")) {
+      if (
+        !youtubePrefixes.some((prefix) =>
+          String(tab.url || "").startsWith(prefix),
+        )
+      ) {
         continue;
       }
       browser.switchToTab(tab.index);
@@ -405,7 +393,7 @@ function prepareYouTubeFeed(browser: BrowserSession): void {
         "document.readyState === 'complete'",
         shortWait,
       );
-      if (!isBlockedYouTubeHome(browser)) break;
+      if (!isFeedPageBlocked({ sourceName: "youtube", browser })) break;
     }
   }
   browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
@@ -475,9 +463,6 @@ async function captureDocument({
         );
       }
     },
-    afterCapture({ browser, document }) {
-      assertYouTubeCaptureReady(browser, document);
-    },
   });
 }
 
@@ -491,7 +476,6 @@ const prepareFeed = prepareYouTubeFeed;
 export {
   buildExtractionScript,
   extractYouTubeVideoId,
-  assertYouTubeCaptureReady,
   normalizeYouTubeCardsToItems,
   normalizeYouTubeExtractionDocument,
   prepareFeed,

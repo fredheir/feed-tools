@@ -36,7 +36,10 @@ function extractFacebookSourceItemId(
       return redirected ? extractFacebookSourceItemId(redirected) : null;
     }
 
-    if (host === "facebook.com" && parsed.pathname === "/plugins/post.php") {
+    if (
+      host === "facebook.com" &&
+      parsed.pathname.toLowerCase() === "/plugins/post.php"
+    ) {
       const wrappedHref = parsed.searchParams.get("href");
       return wrappedHref ? extractFacebookSourceItemId(wrappedHref) : null;
     }
@@ -46,26 +49,29 @@ function extractFacebookSourceItemId(
     }
 
     const path = parsed.pathname.replace(/\/+$/, "");
-    let match = path.match(/\/groups\/[^/]+\/(?:posts|permalink)\/([^/?#]+)/);
+    const lowerPath = path.toLowerCase();
+    let match = path.match(/\/groups\/[^/]+\/(?:posts|permalink)\/([^/?#]+)/i);
     if (match) return `groups:${match[1]}`;
 
-    match = path.match(/\/reel\/(\d+)/);
+    match = path.match(/\/reel\/(\d+)/i);
     if (match) return `reel:${match[1]}`;
 
     const watchId = parsed.searchParams.get("v");
-    if (path === "/watch" && watchId) return `watch:${watchId}`;
+    if (lowerPath === "/watch" && watchId) return `watch:${watchId}`;
 
-    match = path.match(/\/videos\/(\d+)/);
+    match = path.match(/\/videos\/(\d+)/i);
     if (match) return `video:${match[1]}`;
 
-    match = path.match(/\/([^/]+)\/posts\/([^/?#]+)/);
+    match = path.match(/\/([^/]+)\/posts\/([^/?#]+)/i);
     if (match) return `posts:${match[2]}`;
 
     const photoId = parsed.searchParams.get("fbid");
-    if (path === "/photo" && photoId) return `photo:${photoId}`;
+    if (lowerPath === "/photo" && photoId) return `photo:${photoId}`;
 
     const storyId = parsed.searchParams.get("story_fbid");
-    if (path === "/permalink.php" && storyId) return `permalink:${storyId}`;
+    if (lowerPath === "/permalink.php" && storyId) {
+      return `permalink:${storyId}`;
+    }
 
     return null;
   } catch {

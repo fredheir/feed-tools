@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedUrlAccessible,
-} from "../../lib/source-capture.ts";
+import { assertFeedUrlAccessible } from "../../lib/source-capture.ts";
 import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
 import { jitterTimeout } from "../../lib/browser.ts";
 import { isPlainObject, normalizeItemShape } from "../../lib/item-shape.ts";
+import {
+  SOURCE_ACCESS_POLICIES,
+  SOURCE_SIGNIN_TARGETS,
+} from "../../lib/source-metadata.ts";
 import {
   extractInstagramSourceItemId,
   isInstagramPermalinkUrl,
@@ -305,8 +306,8 @@ function prepareInstagramFeed(browser: BrowserSession): void {
   const shortWait = jitterTimeout(900, 300);
   const mediumWait = jitterTimeout(1800, 500);
   browser.ensureTab(
-    ["https://www.instagram.com/"],
-    "https://www.instagram.com/",
+    SOURCE_ACCESS_POLICIES.instagram.urlPrefixes,
+    SOURCE_SIGNIN_TARGETS.instagram.url,
   );
   browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
   browser.tryWaitForFunction(
@@ -373,13 +374,6 @@ async function captureDocument({
         stagnantPasses =
           collectedItems.length === beforeCount ? stagnantPasses + 1 : 0;
       }
-    },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({
-        sourceName: "instagram",
-        browser,
-        document,
-      });
     },
   });
 }

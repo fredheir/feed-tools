@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
+import { assertFeedPageAccessible } from "../../lib/source-capture.ts";
 import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
 import { jitterTimeout } from "../../lib/browser.ts";
 import { isPlainObject, normalizeItemShape } from "../../lib/item-shape.ts";
+import {
+  SOURCE_ACCESS_POLICIES,
+  SOURCE_SIGNIN_TARGETS,
+} from "../../lib/source-metadata.ts";
 import type {
   BrowserSession,
   CaptureAdapter,
@@ -257,7 +258,8 @@ function buildExtractionScript(limit: number): string {
 function prepareBlueskyFeed(browser: BrowserSession): void {
   const shortWait = jitterTimeout(900, 300);
   const mediumWait = jitterTimeout(1600, 500);
-  browser.ensureTab("https://bsky.app/", "https://bsky.app/");
+  const feedPrefixes = SOURCE_ACCESS_POLICIES.bluesky.urlPrefixes;
+  browser.ensureTab(feedPrefixes, SOURCE_SIGNIN_TARGETS.bluesky.url);
   const existingFeedState = parseBlueskyFeedState(
     browser.evalJson(`(() => JSON.stringify({
     url: location.href,
@@ -266,7 +268,9 @@ function prepareBlueskyFeed(browser: BrowserSession): void {
   }))()`),
   );
   if (
-    String(existingFeedState.url || "").startsWith("https://bsky.app/") &&
+    feedPrefixes.some((prefix) =>
+      String(existingFeedState.url || "").startsWith(prefix),
+    ) &&
     Number(existingFeedState.feedItems || 0) > 0
   ) {
     return;
@@ -348,9 +352,6 @@ async function captureDocument({
         stagnantPasses =
           collectedItems.length > beforeCount ? 0 : stagnantPasses + 1;
       }
-    },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({ sourceName: "bluesky", browser, document });
     },
   });
 }

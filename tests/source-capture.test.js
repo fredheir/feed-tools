@@ -375,25 +375,17 @@ describe("captureBrowserFeed", () => {
     expect(document.items[0].source_item_id).toBe("retry");
   });
 
-  test("dedupes across batches and passes final document to afterCapture", async () => {
-    const afterCaptureCalls = [];
-
+  test("dedupes across batches", async () => {
     const document = await captureBrowserFeed({
-      sourceName: "demo",
-      createSession: () => fakeBrowserSession({ getTitle: () => "Demo Feed" }),
+      sourceName: "x",
+      createSession: () => fakeBrowserSession(),
       prepareFeed() {},
       captureBatch({ collectItems }) {
         collectItems([
-          { source: "demo", source_item_id: "same", index: 1 },
-          { source: "demo", source_item_id: "same", index: 2 },
+          { source: "x", source_item_id: "same", index: 1 },
+          { source: "x", source_item_id: "same", index: 2 },
         ]);
-        collectItems([{ source: "demo", source_item_id: "next", index: 3 }]);
-      },
-      afterCapture({ browser, document }) {
-        afterCaptureCalls.push({
-          title: browser.getTitle(),
-          ids: document.items.map((item) => item.source_item_id),
-        });
+        collectItems([{ source: "x", source_item_id: "next", index: 3 }]);
       },
     });
 
@@ -401,8 +393,20 @@ describe("captureBrowserFeed", () => {
       "same",
       "next",
     ]);
-    expect(afterCaptureCalls).toEqual([
-      { title: "Demo Feed", ids: ["same", "next"] },
-    ]);
+  });
+
+  test("enforces post-capture access check when extraction is empty, including tiktok", async () => {
+    await expect(
+      captureBrowserFeed({
+        sourceName: "tiktok",
+        createSession: () =>
+          fakeBrowserSession({
+            getCurrentUrl: () => "https://www.tiktok.com/",
+            snapshotText: () => "Verify captcha to continue",
+          }),
+        prepareFeed() {},
+        captureBatch() {},
+      }),
+    ).rejects.toThrow(CaptureAccessError);
   });
 });

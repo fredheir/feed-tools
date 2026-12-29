@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
+import { assertFeedPageAccessible } from "../../lib/source-capture.ts";
 import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
 import { jitterTimeout } from "../../lib/browser.ts";
+import {
+  SOURCE_ACCESS_POLICIES,
+  SOURCE_SIGNIN_TARGETS,
+} from "../../lib/source-metadata.ts";
 import type {
   BrowserSession,
   CaptureAdapter,
@@ -477,8 +478,8 @@ function prepareLinkedInFeed(browser: BrowserSession): void {
   const shortWait = jitterTimeout(900, 300);
   const mediumWait = jitterTimeout(1600, 500);
   browser.ensureTab(
-    "https://www.linkedin.com/feed",
-    "https://www.linkedin.com/feed/",
+    SOURCE_ACCESS_POLICIES.linkedin.urlPrefixes,
+    SOURCE_SIGNIN_TARGETS.linkedin.url,
   );
   browser.reloadCurrentTab();
   browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
@@ -567,9 +568,6 @@ async function captureDocument({
         stagnantPasses =
           collectedItems.length > beforeCount ? 0 : stagnantPasses + 1;
       }
-    },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({ sourceName: "linkedin", browser, document });
     },
   });
 }

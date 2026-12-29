@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
+import { assertFeedPageAccessible } from "../../lib/source-capture.ts";
 import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
 import { jitterTimeout } from "../../lib/browser.ts";
 import { isPlainObject, normalizeItemShape } from "../../lib/item-shape.ts";
+import {
+  SOURCE_ACCESS_POLICIES,
+  SOURCE_SIGNIN_TARGETS,
+} from "../../lib/source-metadata.ts";
 import type {
   BrowserSession,
   CaptureAdapter,
@@ -467,8 +468,8 @@ function prepareXFeed(browser: BrowserSession): void {
   const mediumWait = jitterTimeout(1600, 500);
   const hydrationWait = jitterTimeout(3500, 900);
   browser.ensureTab(
-    ["https://x.com/", "https://twitter.com/"],
-    "https://x.com/home",
+    SOURCE_ACCESS_POLICIES.x.urlPrefixes,
+    SOURCE_SIGNIN_TARGETS.x.url,
   );
   browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
   browser.tryWaitForFunction(
@@ -571,9 +572,6 @@ async function captureDocument({
       }
 
       collectItems(bestDocument?.items || []);
-    },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({ sourceName: "x", browser, document });
     },
   });
 }

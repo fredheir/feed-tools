@@ -7,6 +7,7 @@ import {
 import { assertFeedUrlAccessible } from "../../lib/source-capture.ts";
 import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
 import { jitterTimeout } from "../../lib/browser.ts";
+import { SOURCE_SIGNIN_TARGETS } from "../../lib/source-metadata.ts";
 import type {
   BrowserSession,
   CaptureAdapter,
@@ -16,7 +17,7 @@ import type {
   FeedMedia,
 } from "../../lib/types.ts";
 
-const TIKTOK_BASE_URL = "https://www.tiktok.com";
+const TIKTOK_BASE_URL = new URL(SOURCE_SIGNIN_TARGETS.tiktok.url).origin;
 interface BrowserElement {
   currentSrc?: string;
   src?: string;
@@ -312,7 +313,7 @@ function prepareTikTokFeed(browser: BrowserSession): void {
   const shortWait = jitterTimeout(900, 300);
   const mediumWait = jitterTimeout(1800, 500);
   const longWait = jitterTimeout(3500, 900);
-  browser.ensureUrl("https://www.tiktok.com/");
+  browser.ensureUrl(SOURCE_SIGNIN_TARGETS.tiktok.url);
   browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
   browser.tryWaitForFunction(
     `(() => {

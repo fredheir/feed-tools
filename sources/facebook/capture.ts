@@ -5,12 +5,10 @@ import {
   isPlainObject,
   normalizeItemShape,
 } from "../../lib/item-shape.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
+import { assertFeedPageAccessible } from "../../lib/source-capture.ts";
 import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
 import { jitterTimeout } from "../../lib/browser.ts";
+import { SOURCE_SIGNIN_TARGETS } from "../../lib/source-metadata.ts";
 import type { FacebookSnapshotLine } from "./parse.ts";
 import {
   cleanAuthorHeading,
@@ -381,7 +379,7 @@ function captureFacebookSnapshot(browser: BrowserSession): string {
 function prepareFacebookFeed(browser: BrowserSession): void {
   const shortWait = jitterTimeout(900, 300);
   const mediumWait = jitterTimeout(1600, 500);
-  browser.ensureUrl("https://www.facebook.com/");
+  browser.ensureUrl(SOURCE_SIGNIN_TARGETS.facebook.url);
   browser.reloadCurrentTab();
   browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
   browser.evalText(`(() => {
@@ -461,9 +459,6 @@ async function captureDocument({
           collectedItems.length > beforeCount ? 0 : stagnantPasses + 1;
       }
     },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({ sourceName: "facebook", browser, document });
-    },
   });
 }
 
@@ -478,7 +473,7 @@ export function buildExtractionScript(limit: number): string {
   return buildBrowserRuntimeScript(
     limit,
     `
-    const FB_BASE = "https://www.facebook.com";
+    const FB_BASE = ${JSON.stringify(new URL(SOURCE_SIGNIN_TARGETS.facebook.url).origin)};
     const RESERVED_PLAIN_PROFILE_SLUGS = new Set([
       'ads',
       'events',
@@ -500,32 +495,13 @@ export function buildExtractionScript(limit: number): string {
       'watch',
     ]);
 
-    function isPostPermalink(url) {
-      try {
-        const parsed = new URL(url, FB_BASE);
-        const host = parsed.hostname.replace(/^www\\./, '');
-        if (host !== 'facebook.com' && !host.endsWith('.facebook.com')) return false;
-        const path = parsed.pathname.replace(/\\/+$/, '');
-        if (/\\/groups\\/[^/]+\\/(?:posts|permalink)\\/[^/?#]+$/i.test(path)) return true;
-        if (/\\/reel\\/\\d+$/i.test(path)) return true;
-        if (/\\/videos\\/\\d+$/i.test(path)) return true;
-        if (/\\/[^/]+\\/posts\\/[^/?#]+$/i.test(path)) return true;
-        if (path === '/watch' && parsed.searchParams.get('v')) return true;
-        if (path === '/photo' && parsed.searchParams.get('fbid')) return true;
-        if (path === '/permalink.php' && parsed.searchParams.get('story_fbid')) return true;
-      } catch {
-        return false;
-      }
-      return false;
-    }
-
     function pickPermalink(root) {
       const links = Array.from(root.querySelectorAll('a[href]'));
       for (const link of links) {
         const href = link.getAttribute('href') || '';
         const abs = makeAbsoluteUrl(href, FB_BASE);
         if (!abs) continue;
-        if (isPostPermalink(abs)) {
+        if (isFacebookPermalinkUrl(abs)) {
           return abs;
         }
       }
@@ -560,7 +536,7 @@ export function buildExtractionScript(limit: number): string {
     function isPlainProfileHref(href) {
       const value = String(href || '');
       const absolute = makeAbsoluteUrl(value, FB_BASE);
-      if (absolute && isPostPermalink(absolute)) return false;
+      if (absolute && isFacebookPermalinkUrl(absolute)) return false;
       const match = value.match(/^\\/([A-Za-z0-9._-]+)\\/?(?:$|[?#])/);
       if (!match) return false;
       const slug = match[1].toLowerCase();
@@ -587,7 +563,7 @@ export function buildExtractionScript(limit: number): string {
       if (/^Suggested for you/i.test(text)) return true;
       if (/^Friend requests/i.test(text)) return true;
       if (/^Stories/i.test(text)) return true;
-      if (/^Reels\b/i.test(text)) return true;
+      if (/^Reels\\b/i.test(text)) return true;
       if (!root.querySelector('h2, h3, h4, strong a[href]') && !hasPlainAuthorFallbackEvidence(root)) return true;
       return false;
     }
@@ -727,6 +703,7 @@ export function buildExtractionScript(limit: number): string {
       items,
     });
     `,
+    [extractFacebookSourceItemId, isFacebookPermalinkUrl],
   );
 }
 
