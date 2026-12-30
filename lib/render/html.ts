@@ -34,11 +34,7 @@ function feedPlatforms(rows: FeedItem[]): PlatformFilter[] {
 }
 
 function buildRows(items: FeedItem[]): string {
-  return items
-    .map((item: FeedItem, index: number) =>
-      renderItemCard(item, index > 0 ? items[index - 1] : null),
-    )
-    .join("\n");
+  return items.map((item) => renderItemCard(item)).join("\n");
 }
 
 function buildGroups(

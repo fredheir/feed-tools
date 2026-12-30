@@ -43,7 +43,7 @@ export function getRenderCss(): string {
     .group-label { display: block; margin: 0 -16px 0 -12px; padding: 9px 16px 9px 28px; color: #24313b; background: rgba(239, 244, 248, 0.95); border-left: 1px solid rgba(221, 229, 236, 0.95); border-right: 1px solid rgba(221, 229, 236, 0.95); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
     .feed-card { display: grid; grid-template-columns: 56px 1fr; gap: 0; padding: 14px 16px 14px 12px; border-top: 1px solid var(--border); background: linear-gradient(180deg, rgba(255,255,255,0.99), rgba(249,251,253,0.99)); transition: background 140ms ease; }
     .feed-card:hover { background: linear-gradient(180deg, rgba(252,253,255,0.98), rgba(246,250,254,0.98)); }
-    .feed-card:first-child, .feed-card.suppress-thread-gap { border-top: 0; }
+    .feed-card:first-child { border-top: 0; }
     .rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 100%; padding-top: 2px; }
     .avatar { position: relative; z-index: 2; width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: linear-gradient(135deg, #1d9bf0, #6ed3ff); color: white; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; box-shadow: 0 8px 20px rgba(110, 125, 140, 0.28); overflow: hidden; }
     .avatar-img { display: block; width: 100%; height: 100%; object-fit: cover; }
