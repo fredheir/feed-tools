@@ -208,7 +208,9 @@ describe("feed capture", () => {
       { items: [item, item] },
       options,
     );
-    expect(saved.items).toMatchObject([{ id: "x:42", capture_count: 1 }]);
+    expect(saved.document.items).toMatchObject([
+      { id: "x:42", capture_count: 1 },
+    ]);
     await expect(
       ingestDocument(source, { source: "linkedin", items: [item] }, options),
     ).rejects.toThrow(/must match source/);
@@ -232,7 +234,9 @@ describe("feed capture", () => {
     await expect(runSourceCapture(source, options)).rejects.toThrow(
       /no items were extracted/,
     );
-    expect(exportDocumentsFromDb(saveDir, { sources: ["x"] })).toEqual(saved);
+    expect(exportDocumentsFromDb(saveDir, { sources: ["x"] })).toEqual(
+      saved.document,
+    );
     expect(
       JSON.parse(
         fs.readFileSync(path.join(saveDir, "x", "current.json"), "utf8"),

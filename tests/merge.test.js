@@ -36,7 +36,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(1);
     expect(merged.items[0].content.text).toBe("new");
     expect(merged.items[0].capture_count).toBe(2);
@@ -92,7 +92,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items[0]).toMatchObject({
       id: "x:1",
       author: {
@@ -148,7 +148,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(2);
     expect(merged.items.map((item) => item.author.handle)).toContain(
       "@shopatvalcero",
@@ -270,7 +270,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(2);
   });
 
@@ -287,7 +287,7 @@ describe("mergeDocuments", () => {
         },
       ],
     });
-    const merged = mergeDocuments(capture(1, 1), capture(9, 2));
+    const { document: merged } = mergeDocuments(capture(1, 1), capture(9, 2));
 
     expect(merged.items).toHaveLength(1);
     expect(merged.items[0].capture_count).toBe(2);
@@ -326,7 +326,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(1);
     expect(merged.items[0].content.text).toBe("updated");
     expect(merged.items[0].capture_count).toBe(2);

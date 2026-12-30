@@ -36,7 +36,6 @@ import {
   getExtractionScript,
 } from "../sources/cic-extract.ts";
 import { ingestDocument } from "./source-capture.ts";
-import { hasNewUnclassifiedItems } from "./allocation.ts";
 import { getSourceManifest } from "../sources/manifest.ts";
 
 function usage(): never {
@@ -155,14 +154,17 @@ async function cmdIngest(
       )
     : flags.saveDir || "";
 
-  const merged = await ingestDocument(adapter, raw, { assetsDir, saveDir });
+  const { document, needsClassification } = await ingestDocument(adapter, raw, {
+    assetsDir,
+    saveDir,
+  });
 
-  if (hasNewUnclassifiedItems(merged, saveDir)) {
+  if (needsClassification) {
     process.stderr.write("added 1 source requiring categorisation.\n");
     process.stderr.write(`./bin/feed-curate --sources ${sourceName}\n`);
   }
 
-  process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(document, null, 2)}\n`);
 }
 
 const args = process.argv.slice(2);

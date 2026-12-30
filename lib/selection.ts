@@ -13,6 +13,12 @@ interface SelectionRow {
   item: FeedItem;
 }
 
+export interface MatchedRow {
+  item: FeedItem;
+  category: string;
+  hits: number;
+}
+
 type SelectionSpec = string | string[];
 
 export function hasPositiveLimit(
@@ -26,11 +32,15 @@ export function loadDocument(inputPath: string): FeedDocument {
   return normalizePersistedDocument(document, { context: "loadDocument" });
 }
 
-export function buildRows(document: FeedDocument): SelectionRow[] {
-  return document.items.map((item, index) => ({
-    row: index + 1,
-    item,
-  }));
+export function buildRows(
+  document: FeedDocument,
+  include?: (item: FeedItem) => boolean,
+): SelectionRow[] {
+  const rows: SelectionRow[] = [];
+  for (const [index, item] of document.items.entries()) {
+    if (!include || include(item)) rows.push({ row: index + 1, item });
+  }
+  return rows;
 }
 
 function summarizeText(value: unknown, maxLength = 110): string {
@@ -74,22 +84,11 @@ export function printRowsWithAllocation(
   allocation: FeedAllocation | null,
   options: {
     limit?: number | null;
-    unclassifiedOnly?: boolean;
     fallbackCategory?: string;
   } = {},
 ): string {
-  const {
-    limit,
-    unclassifiedOnly = false,
-    fallbackCategory = "Other",
-  } = options;
-  let rows = buildRows(document);
-  if (unclassifiedOnly) {
-    rows = rows.filter(
-      ({ item }) =>
-        !item.id || !allocation?.items || !allocation.items[item.id]?.category,
-    );
-  }
+  const { limit, fallbackCategory = "Other" } = options;
+  const rows = buildRows(document);
   const selectedRows = hasPositiveLimit(limit) ? rows.slice(0, limit) : rows;
   return selectedRows
     .map(({ row, item }) => {
@@ -107,24 +106,41 @@ export function printRowsWithAllocation(
     .join("\n");
 }
 
+export function printMatchedRows(
+  rows: MatchedRow[],
+  options: { limit?: number | null } = {},
+): string {
+  const selectedRows = hasPositiveLimit(options.limit)
+    ? rows.slice(0, options.limit)
+    : rows;
+  return selectedRows
+    .map(({ item, category, hits }, index) => {
+      return [
+        index + 1,
+        item.id || "",
+        category,
+        getItemHandle(item),
+        summarizeText(getItemText(item), 140),
+        getItemStatsSummary(item),
+        item.url || "",
+        `hits:${hits}`,
+      ].join("\t");
+    })
+    .join("\n");
+}
+
 export function printClassificationRows(
-  document: FeedDocument,
-  allocation: FeedAllocation | null,
+  rows: SelectionRow[],
+  source: string,
   options: { limit?: number | null } = {},
 ): string {
   const { limit } = options;
-  let rows = buildRows(document).filter(
-    ({ item }) =>
-      !item.id || !allocation?.items || !allocation.items[item.id]?.category,
-  );
-  if (hasPositiveLimit(limit)) {
-    rows = rows.slice(0, limit);
-  }
-  return rows
+  const selectedRows = hasPositiveLimit(limit) ? rows.slice(0, limit) : rows;
+  return selectedRows
     .map(({ row, item }) => {
       return [
         row,
-        item.source || document.source || "",
+        item.source || source || "",
         item.id || "",
         getItemHandle(item),
         summarizeText(getItemText(item), 140),

@@ -6,7 +6,6 @@ import {
   getAssetsDir,
   resolveCanonicalSaveDir,
 } from "./config.ts";
-import { hasNewUnclassifiedItems } from "./allocation.ts";
 import { requireArgValue } from "./cli-args.ts";
 import { combineDocuments } from "./document-ops.ts";
 import { DEFAULT_CAPTURE_LIMIT, parseCaptureLimit } from "./capture-limit.ts";
@@ -189,13 +188,13 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     if (!adapter) {
       throw new Error(`Unsupported source: ${sourceName}`);
     }
-    const document = await runSourceCapture(adapter, {
+    const { document, needsClassification } = await runSourceCapture(adapter, {
       limit,
       assetsDir: assetsDir || getAssetsDir(config, sourceName),
       saveDir: sourceSaveDir,
       browserOptions: sourceBrowserOptions,
     });
-    if (hasNewUnclassifiedItems(document, sourceSaveDir)) {
+    if (needsClassification) {
       printCategorizationHint(sourceName);
     }
     documents.push(document);
