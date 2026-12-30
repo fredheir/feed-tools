@@ -88,7 +88,10 @@ check-worktree:
 
 # Run the complete read-only local proof.
 [group('checks')]
-check: doctor fmt-check lint actions-hygiene test secrets deps-check deadcode
+check: doctor fmt-check lint actions-hygiene _check-tests secrets deps-check deadcode
+
+_check-tests:
+    scripts/guards/_repo-standards check-tests
 
 deps-update:
     pnpm update --latest

@@ -44,7 +44,7 @@ pre-push:
     typecheck:
       run: just typecheck
     tests:
-      run: just test-fast
+      run: scripts/guards/_repo-standards check-tests --fast
     dependency-shape:
       run: just deps-check-fast
     deadcode:

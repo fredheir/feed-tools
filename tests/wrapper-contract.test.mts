@@ -47,47 +47,46 @@ type CheckPathsRun = {
   status: number | null;
   stdout: string;
   stderr: string;
-  pnpmArgv: string[][];
+  calls: string[][];
 };
 
 function runCheckPaths(
   paths: string[],
-  options: { pnpmExitStatus?: number; requireBiomeCi?: boolean } = {},
+  options: { pnpmExitStatus?: number; worktree?: boolean } = {},
 ): CheckPathsRun {
   const temporaryRoot = makeTemporaryDirectory("feed-tools-check-paths-");
   const scriptsDirectory = path.join(temporaryRoot, "scripts", "dev");
   const binDirectory = path.join(temporaryRoot, "bin");
-  const logPath = path.join(temporaryRoot, "pnpm-argv.log");
+  const logPath = path.join(temporaryRoot, "calls.log");
   fs.mkdirSync(scriptsDirectory, { recursive: true });
   fs.mkdirSync(binDirectory, { recursive: true });
-  fs.copyFileSync(
-    path.join(repoRoot, "scripts", "dev", "check-paths"),
-    path.join(scriptsDirectory, "check-paths"),
-  );
-  fs.chmodSync(path.join(scriptsDirectory, "check-paths"), 0o755);
+  for (const script of ["check-paths", "check-worktree", "test-one"]) {
+    fs.copyFileSync(
+      path.join(repoRoot, "scripts", "dev", script),
+      path.join(scriptsDirectory, script),
+    );
+  }
   fs.mkdirSync(path.join(temporaryRoot, "lib"), { recursive: true });
   const sourcePath = path.join(temporaryRoot, "lib", "example.ts");
   fs.writeFileSync(sourcePath, "const value = 1;\n");
+  fs.mkdirSync(path.join(temporaryRoot, "tests"));
+  fs.writeFileSync(path.join(temporaryRoot, "tests", "example.test.ts"), "");
+  writeExecutable(
+    path.join(scriptsDirectory, "worktree-paths"),
+    "#!/usr/bin/env bash\nprintf 'tests/example.test.ts\\0'\n",
+  );
+  writeExecutable(
+    path.join(binDirectory, "just"),
+    '#!/usr/bin/env bash\nprintf "just\\t%s\\n" "$@" >> "$CALLS"\n',
+  );
 
   writeExecutable(
     path.join(binDirectory, "pnpm"),
     `#!/usr/bin/env bash
 set -euo pipefail
-printf '%s' "$1" >> "$FAKE_PNPM_LOG"
-for arg in "\${@:2}"; do printf '\\t%s' "$arg" >> "$FAKE_PNPM_LOG"; done
-printf '\\n' >> "$FAKE_PNPM_LOG"
-if [[ "\${FAKE_REQUIRE_BIOME_CI:-0}" == 1 && "$1" == exec && "$2" == biome && "$3" == ci ]]; then
-  has_ci=0
-  for arg in "$@"; do
-    if [[ "$arg" == ci ]]; then
-      has_ci=1
-    fi
-  done
-  if ((has_ci == 0)); then
-    echo 'fake Biome requires ci' >&2
-    exit 41
-  fi
-fi
+printf '%s' "$1" >> "$CALLS"
+for arg in "\${@:2}"; do printf '\\t%s' "$arg" >> "$CALLS"; done
+printf '\\n' >> "$CALLS"
 if [[ "\${FAKE_PNPM_EXIT_STATUS:-0}" -ne 0 ]]; then
   echo 'fake pnpm failed' >&2
   exit "\${FAKE_PNPM_EXIT_STATUS}"
@@ -98,14 +97,14 @@ fi
   const environment = { ...process.env };
   delete environment.REPO_STANDARDS_LOCAL;
   delete environment.REPO_STANDARDS_OFFLINE;
-  const result = spawnSync(path.join(scriptsDirectory, "check-paths"), paths, {
+  const command = options.worktree ? "check-worktree" : "check-paths";
+  const result = spawnSync(path.join(scriptsDirectory, command), paths, {
     cwd: temporaryRoot,
     encoding: "utf8",
     env: {
       ...environment,
       FAKE_PNPM_EXIT_STATUS: String(options.pnpmExitStatus ?? 0),
-      FAKE_PNPM_LOG: logPath,
-      FAKE_REQUIRE_BIOME_CI: options.requireBiomeCi ? "1" : "0",
+      CALLS: logPath,
       PATH: `${binDirectory}:${process.env.PATH ?? ""}`,
     },
   });
@@ -114,7 +113,7 @@ fi
     status: result.status,
     stdout: result.stdout,
     stderr: result.stderr,
-    pnpmArgv: readArgumentLog(logPath),
+    calls: readArgumentLog(logPath),
   };
 }
 
@@ -300,15 +299,26 @@ describe("consumer-owned standards bootstrap", () => {
 });
 
 describe("check-paths wrapper contract", () => {
+  it("runs selected Vitest files explicitly and leaves worktree tests to pre-push", () => {
+    const target = "tests/example.test.ts";
+    const direct = runCheckPaths([target]);
+    const worktree = runCheckPaths([], { worktree: true });
+    expect(direct.status).toBe(0);
+    expect(worktree.status).toBe(0);
+    expect(direct.calls.at(-1)).toEqual(["exec", "vitest", "run", target]);
+    expect(worktree.calls).toEqual([
+      ...direct.calls.slice(0, -1),
+      ["just", "typecheck"],
+    ]);
+  });
+
   it("uses Biome's non-mutating CI check and forwards tool failures", () => {
-    const passingRun = runCheckPaths(["lib/example.ts"], {
-      requireBiomeCi: true,
-    });
+    const passingRun = runCheckPaths(["lib/example.ts"]);
 
     expect(passingRun).toMatchObject({
       status: 0,
       stderr: "",
-      pnpmArgv: [
+      calls: [
         ["exec", "biome", "ci", "--", "lib/example.ts"],
         ["exec", "eslint", "--no-warn-ignored", "--", "lib/example.ts"],
       ],
@@ -317,13 +327,12 @@ describe("check-paths wrapper contract", () => {
 
     const failingRun = runCheckPaths(["lib/example.ts"], {
       pnpmExitStatus: 37,
-      requireBiomeCi: true,
     });
 
     expect(failingRun.status).toBe(37);
     expect(failingRun.stdout).toBe("");
     expect(failingRun.stderr).toBe("fake pnpm failed\n");
-    expect(failingRun.pnpmArgv).toEqual([
+    expect(failingRun.calls).toEqual([
       ["exec", "biome", "ci", "--", "lib/example.ts"],
     ]);
   });

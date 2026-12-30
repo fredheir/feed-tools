@@ -9,9 +9,11 @@ readonly RG_VERSION="14.1.1"
 readonly RG_ARCHIVE="ripgrep-${RG_VERSION}-x86_64-unknown-linux-musl.tar.gz"
 readonly RG_SHA256="4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e"
 readonly BIN_DIR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/markolo-ci-bin"
+readonly ARCHIVE_DIR="${RUNNER_TOOL_CACHE:+${RUNNER_TOOL_CACHE}/markolo-ci-archives}"
+readonly CACHE_DIR="${ARCHIVE_DIR:-$BIN_DIR}"
 
-mkdir -p "$BIN_DIR"
-chmod 700 "$BIN_DIR"
+mkdir -p "$BIN_DIR" "$CACHE_DIR"
+chmod 700 "$BIN_DIR" "$CACHE_DIR"
 
 fail() {
   echo "scripts/ci/just: $1" >&2
@@ -45,8 +47,10 @@ download_verified() {
     echo "checksum mismatch for $(basename "$destination")" >&2
     return 1
   fi
-  chmod 600 "$temporary"
-  mv -f -- "$temporary" "$destination"
+  if ! chmod 600 "$temporary" || ! mv -fT -- "$temporary" "$destination"; then
+    rm -f -- "$temporary"
+    return 1
+  fi
 }
 
 extract_binary() {
@@ -54,33 +58,22 @@ extract_binary() {
   local member="$2"
   local destination="$3"
   local extract_dir
-  local binary_tmp
   local extracted
 
   extract_dir="$(mktemp -d "${BIN_DIR}/.extract.XXXXXX")" || return 1
-  binary_tmp="$(mktemp "${BIN_DIR}/.binary.XXXXXX")" || {
-    rm -rf -- "$extract_dir"
-    return 1
-  }
   extracted="$extract_dir/$member"
   if ! tar -xzf "$archive" -C "$extract_dir" --no-same-owner --no-same-permissions "$member" ||
-    [[ ! -f "$extracted" || -L "$extracted" ]]; then
-    rm -f -- "$binary_tmp"
+    [[ ! -f "$extracted" || -L "$extracted" ]] ||
+    ! chmod 755 "$extracted" ||
+    ! mv -fT -- "$extracted" "$destination"; then
     rm -rf -- "$extract_dir"
     return 1
   fi
-  cp -- "$extracted" "$binary_tmp" || {
-    rm -f -- "$binary_tmp"
-    rm -rf -- "$extract_dir"
-    return 1
-  }
-  chmod 755 "$binary_tmp"
-  mv -f -- "$binary_tmp" "$destination"
   rm -rf -- "$extract_dir"
 }
 
 ensure_ripgrep() {
-  local archive="$BIN_DIR/$RG_ARCHIVE"
+  local archive="$CACHE_DIR/$RG_ARCHIVE"
   if [[ ! -f "$archive" ]] || ! sha256_matches "$RG_SHA256" "$archive"; then
     download_verified \
       "https://github.com/BurntSushi/ripgrep/releases/download/${RG_VERSION}/${RG_ARCHIVE}" \
@@ -93,7 +86,7 @@ ensure_ripgrep() {
 }
 
 ensure_just() {
-  local archive="$BIN_DIR/$JUST_ARCHIVE"
+  local archive="$CACHE_DIR/$JUST_ARCHIVE"
   if [[ ! -f "$archive" ]] || ! sha256_matches "$JUST_SHA256" "$archive"; then
     download_verified \
       "https://github.com/casey/just/releases/download/${JUST_VERSION}/${JUST_ARCHIVE}" \
