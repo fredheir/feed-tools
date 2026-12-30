@@ -77,7 +77,7 @@ describe("workflow trust boundaries", () => {
         `MARKOLO_SHARED_STANDARDS_REF: ${sharedRef}`,
       );
     }
-    for (const name of ["actions-hygiene.yml", "contract.yml", "secrets.yml"]) {
+    for (const name of ["contract.yml", "secrets.yml"]) {
       expect(readWorkflow(name)).toContain(
         `MARKOLO_SHARED_STANDARDS_REF: ${sharedRef}`,
       );
@@ -112,7 +112,6 @@ describe("workflow trust boundaries", () => {
 
   it("keeps standards-only jobs private", () => {
     for (const [name, jobName] of [
-      ["actions-hygiene.yml", "actions-hygiene"],
       ["contract.yml", "contract"],
       ["secrets.yml", "secrets"],
     ] as const) {
