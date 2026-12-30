@@ -41,6 +41,7 @@ function hashedAssetPath(assetsDir, prefix, url, ext = "mp4") {
 afterEach(() => {
   global.fetch = originalFetch;
   process.env.PATH = originalPath;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -616,5 +617,49 @@ describe("downloadDocumentAssets", () => {
       "ffprobe",
     ]);
     expect(fs.existsSync(downloadedVideo)).toBe(true);
+  });
+
+  test("reads video cookies from the profile that sign-in fills", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), "feed-profile-"));
+    tempDirs.push(assetsDir, profile);
+    fs.mkdirSync(path.join(profile, "Default"));
+    fs.writeFileSync(path.join(profile, "Default", "Cookies"), "");
+    vi.stubEnv("FEED_TOOLS_CHROME_PROFILE", profile);
+    prependFakeBin(["yt-dlp", "ffprobe"]);
+
+    const url = "https://x.com/demo/status/123";
+    const downloaded = hashedAssetPath(assetsDir, "video-1", url);
+    const calls = [];
+    vi.spyOn(childProcess, "execFileSync").mockImplementation(
+      (command, args) => {
+        calls.push([command, args]);
+        if (command === "ffprobe") {
+          return JSON.stringify({ streams: [{ codec_name: "h264" }] });
+        }
+        fs.writeFileSync(downloaded, Uint8Array.from([1, 2, 3]));
+        return `${downloaded}\n`;
+      },
+    );
+    global.fetch = vi.fn(async () => assetResponse());
+
+    await downloadDocumentAssets(
+      {
+        items: [
+          {
+            index: 1,
+            source: "x",
+            url,
+            author: {},
+            media: [{ href: url, media_kind: "video" }],
+            cards: [],
+          },
+        ],
+      },
+      assetsDir,
+    );
+
+    const [, args] = calls.find(([command]) => command === "yt-dlp");
+    expect(args).toContain(`chrome:${path.join(profile, "Default")}`);
   });
 });

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { defaultChromeProfile } from "../chrome-runtime.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 
@@ -33,9 +34,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     client: "generic",
     workdir: REPO_ROOT,
     cdp: process.env.FEED_TOOLS_CDP || "9223",
-    profile:
-      process.env.FEED_TOOLS_CHROME_PROFILE ||
-      path.join(REPO_ROOT, "chrome-profile"),
+    profile: defaultChromeProfile(),
   };
 
   for (let index = 2; index < argv.length; index += 1) {
