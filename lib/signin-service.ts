@@ -71,7 +71,7 @@ export async function waitForCdp(
   );
 }
 
-export function findCookieStores(profileDir: string): string[] {
+function findCookieStores(profileDir: string): string[] {
   const stores: string[] = [];
   const queue: Array<{ dir: string; depth: number }> = [
     { dir: profileDir, depth: 0 },

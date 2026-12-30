@@ -8,7 +8,6 @@ import { downloadDocumentAssets } from "../../lib/assets.ts";
 
 const tempDirs = [];
 const originalFetch = global.fetch;
-const repoRoot = path.resolve(import.meta.dirname, "../..");
 const originalPath = process.env.PATH || "";
 
 function assetResponse(contentType = "image/jpeg") {
@@ -43,10 +42,6 @@ afterEach(() => {
   global.fetch = originalFetch;
   process.env.PATH = originalPath;
   vi.restoreAllMocks();
-  fs.rmSync(path.join(repoRoot, "chrome-profile"), {
-    recursive: true,
-    force: true,
-  });
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -197,32 +192,6 @@ describe("downloadDocumentAssets", () => {
     ).toBe(true);
   });
 
-  test("fails closed when asset downloads do not materialize local files", async () => {
-    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
-    tempDirs.push(assetsDir);
-    global.fetch = vi.fn(async () => {
-      throw new Error("offline");
-    });
-
-    const document = {
-      items: [
-        {
-          index: 2,
-          author: { profile_image_url: "https://example.com/profile" },
-          media: [{ src: "https://example.com/media.jpg" }],
-          cards: [{ image_url: "https://example.com/card" }],
-        },
-      ],
-    };
-
-    await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
-      /offline/,
-    );
-    expect(document.items[0].author.profile_image_local).toBeUndefined();
-    expect(document.items[0].media[0].local_src).toBeUndefined();
-    expect(document.items[0].cards[0].image_local).toBeUndefined();
-  });
-
   test("does not leak partially materialized local fields on failure", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
@@ -251,22 +220,11 @@ describe("downloadDocumentAssets", () => {
     expect(document.items[0].media[0].local_src).toBeUndefined();
   });
 
-  test("downloads local x video assets with yt-dlp when video media is present", async () => {
+  test("reuses cached local x video assets when video media is present", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
-    prependFakeBin(["yt-dlp", "ffprobe", "ffmpeg"]);
-    fs.mkdirSync(path.join(repoRoot, "chrome-profile", "Default"), {
-      recursive: true,
-    });
-    fs.writeFileSync(
-      path.join(repoRoot, "chrome-profile", "Default", "Cookies"),
-      "",
-    );
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: new Headers({ "content-type": "image/jpeg" }),
-      body: ReadableStream.from([Uint8Array.of(4), Uint8Array.of(5, 6)]),
-    }));
+    prependFakeBin(["ffprobe"]);
+    global.fetch = vi.fn(async () => assetResponse());
 
     const downloadedVideo = hashedAssetPath(
       assetsDir,
@@ -278,13 +236,10 @@ describe("downloadDocumentAssets", () => {
       .spyOn(childProcess, "execFileSync")
       .mockImplementation((command, args) => {
         const joined = [command, ...(args || [])].join(" ");
-        if (joined.includes("after_move:filepath")) {
-          return `${downloadedVideo}\n`;
-        }
         if (joined.includes("-show_entries")) {
           return JSON.stringify({ streams: [{ codec_name: "h264" }] });
         }
-        return "";
+        throw new Error(`Unexpected command for a cached video: ${command}`);
       });
 
     const document = {
@@ -318,13 +273,9 @@ describe("downloadDocumentAssets", () => {
     expect(fs.existsSync(downloadedDocument.items[0].media[0].local_src)).toBe(
       true,
     );
-    const ffprobeCalls = execFileSpy.mock.calls.filter(
-      ([command]) => command === "ffprobe",
-    );
-    expect(ffprobeCalls).toHaveLength(1);
-    expect(
-      execFileSpy.mock.calls.filter(([command]) => command === "yt-dlp"),
-    ).toHaveLength(0);
+    expect(execFileSpy.mock.calls.map(([command]) => command)).toEqual([
+      "ffprobe",
+    ]);
   });
 
   test("redownloads a cached file with no video stream", async () => {
@@ -637,17 +588,7 @@ describe("downloadDocumentAssets", () => {
         return `${downloadedVideo}\n`;
       });
 
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse());
 
     const document = {
       items: [
@@ -671,12 +612,9 @@ describe("downloadDocumentAssets", () => {
     await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
       /ffprobe failed for/,
     );
-    expect(
-      execFileSpy.mock.calls.filter(([command]) => command === "ffprobe"),
-    ).toHaveLength(1);
-    expect(
-      execFileSpy.mock.calls.filter(([command]) => command === "yt-dlp"),
-    ).toHaveLength(0);
+    expect(execFileSpy.mock.calls.map(([command]) => command)).toEqual([
+      "ffprobe",
+    ]);
     expect(fs.existsSync(downloadedVideo)).toBe(true);
   });
 });

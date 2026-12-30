@@ -1,40 +1,80 @@
 import { describe, expect, test } from "vitest";
 
-import { recommendedBrowserConfig } from "../lib/doctor-service.ts";
+import {
+  detectSandboxSignals,
+  isSshPrivateKeyFilename,
+  isSshRemote,
+  recommendedBrowserConfig,
+  redactRemoteUrl,
+} from "../lib/doctor-service.ts";
 
 describe("doctor service helpers", () => {
-  test("prefers a working CDP endpoint over agent-browser", () => {
+  test("prefers verified CDP over agent-browser when both are available", () => {
+    expect(
+      recommendedBrowserConfig([
+        { name: "agent-browser", ok: true, detail: "agent-browser 0.23.4" },
+        { name: "cdp:9222", ok: true, detail: "Chrome" },
+      ]),
+    ).toEqual({ cdp: "9222" });
+  });
+
+  test("preserves the verified CDP host when doctor finds an IPv6 endpoint", () => {
     expect(
       recommendedBrowserConfig([
         {
-          name: "agent-browser",
+          name: "cdp:9222",
           ok: true,
-          detail: "agent-browser responded",
-        },
-        {
-          name: "cdp:9223",
-          ok: true,
-          detail: "Chrome at http://127.0.0.1:9223/json/version",
-          recommendation: 'Set capture.browser.cdp to "9223".',
+          detail: "Chrome at http://[::1]:9222/json/version",
+          recommendation: 'Set capture.browser.cdp to "http://[::1]:9222".',
         },
       ]),
-    ).toEqual({ cdp: "9223" });
+    ).toEqual({ cdp: "http://[::1]:9222" });
   });
 
   test("falls back to agent-browser when CDP is unavailable", () => {
     expect(
       recommendedBrowserConfig([
-        {
-          name: "cdp:9223",
-          ok: false,
-          detail: "not available",
-        },
-        {
-          name: "agent-browser",
-          ok: true,
-          detail: "agent-browser responded",
-        },
+        { name: "agent-browser", ok: true, detail: "agent-browser 0.23.4" },
+        { name: "cdp:9223", ok: false, detail: "missing" },
       ]),
     ).toEqual({});
+  });
+
+  test("detects explicit sandbox environment markers", () => {
+    expect(
+      detectSandboxSignals({
+        CODEX_SANDBOX: "1",
+        HOME: process.env.HOME,
+      }).some((signal) => signal.name === "CODEX_SANDBOX"),
+    ).toBe(true);
+  });
+
+  test("redacts credentialed HTTPS remotes before reporting them", () => {
+    expect(
+      redactRemoteUrl("https://oauth2:ghp_secret@example.com/org/repo.git"),
+    ).toBe("https://redacted:redacted@example.com/org/repo.git");
+    expect(redactRemoteUrl("ssh://git:secret@example.com/org/repo.git")).toBe(
+      "ssh://redacted:redacted@example.com/org/repo.git",
+    );
+    expect(redactRemoteUrl("git@example.com:org/repo.git")).toBe(
+      "git@example.com:org/repo.git",
+    );
+  });
+
+  test("recognizes both scp-like and URL SSH remotes", () => {
+    expect(isSshRemote("git@github.com:org/repo.git")).toBe(true);
+    expect(isSshRemote("ssh://git@github.com/org/repo.git")).toBe(true);
+    expect(isSshRemote("https://github.com/org/repo.git")).toBe(false);
+  });
+
+  test("accepts custom SSH private key filenames", () => {
+    expect(isSshPrivateKeyFilename("id_ed25519")).toBe(true);
+    expect(isSshPrivateKeyFilename("github_ed25519")).toBe(true);
+    expect(isSshPrivateKeyFilename("github-rsa-work")).toBe(true);
+    expect(isSshPrivateKeyFilename("github_ed25519.pub")).toBe(false);
+    expect(isSshPrivateKeyFilename("known_hosts")).toBe(false);
+    expect(isSshPrivateKeyFilename("config")).toBe(false);
+    expect(isSshPrivateKeyFilename("allowed_signers")).toBe(false);
+    expect(isSshPrivateKeyFilename("helper")).toBe(false);
   });
 });
