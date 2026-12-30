@@ -1,42 +1,338 @@
 lockfile_version: "1"
-generated_at: "2026-05-10T14:33:04.559183+00:00"
-apm_version: 0.12.1
+generated_at: "2026-12-30T04:25:29.633452+00:00"
+apm_version: 0.35.0
 dependencies:
-  - repo_url: Markolo-Research/markolo-shared
+  - repo_url: markolo-research/markolo-shared
+    materialization_repo_url: Markolo-Research/markolo-shared
+    name: markolo-agent-skills
     host: github.com
-    resolved_commit: 82b2eec1ec083c2e6fa3c0c559826d856f84a8f6
+    resolved_commit: 873dbbbd2d7a5c3a47ab4ca430b990761581ae2b
     resolved_ref: main
+    version: 1.0.0
     virtual_path: skills
     is_virtual: true
     package_type: apm_package
     deployed_files:
       - .agents/skills/apply-gdoc-changes
+      - .agents/skills/apply-gdoc-changes/SKILL.md
+      - .agents/skills/apply-gdoc-changes/references/llm-analyzer-guide.md
+      - .agents/skills/apply-gdoc-changes/references/module-mapping.md
+      - .agents/skills/apply-gdoc-changes/references/trans-tool.md
       - .agents/skills/changelog-audit
+      - .agents/skills/changelog-audit/SKILL.md
       - .agents/skills/consolidate-test-suites
+      - .agents/skills/consolidate-test-suites/SKILL.md
+      - .agents/skills/consolidate-test-suites/agents/openai.yaml
       - .agents/skills/dependency-vulnerability-scan
+      - .agents/skills/dependency-vulnerability-scan/SKILL.md
       - .agents/skills/dogfood
+      - .agents/skills/dogfood/SKILL.md
       - .agents/skills/github-pr-workflow
+      - .agents/skills/github-pr-workflow/SKILL.md
+      - .agents/skills/github-pr-workflow/references/review-state.md
       - .agents/skills/hard-cut
+      - .agents/skills/hard-cut/SKILL.md
+      - .agents/skills/hard-cut/agents/openai.yaml
       - .agents/skills/jenkins
+      - .agents/skills/jenkins/SKILL.md
       - .agents/skills/visualization
-    content_hash: sha256:e9d405fee59d1c43415ee25920c56303cda8fedfb4c77b8f0df4dd40731c442d
-  - repo_url: peteromallet/desloppify
-    host: github.com
-    resolved_commit: a084a7cbb4b47c83782b3160f8bd8f10151e789f
-    resolved_ref: main
-    virtual_path: desloppify/data/global
-    is_virtual: true
-    package_type: claude_skill
-    deployed_files:
-      - .agents/skills/global
-    content_hash: sha256:38a507267a12ef3c7f34af8cfe3386774b04feb74d3d21de43944d3e37c45283
+      - .agents/skills/visualization/SKILL.md
+      - .agents/skills/visualization/references/best_practice.md
+      - .agents/skills/visualization/scripts/audit_visualization_patterns.py
+    deployed_file_hashes:
+      .agents/skills/apply-gdoc-changes/SKILL.md: sha256:450c889204b1d13aee913e3e5cb40ae7c2f072f051ceb26645a0a81975e92c57
+      .agents/skills/apply-gdoc-changes/references/llm-analyzer-guide.md: sha256:cdf5c130af30205175b71c2ec1deaf0176b8095c8ad9910a550e3d4ad6068742
+      .agents/skills/apply-gdoc-changes/references/module-mapping.md: sha256:1d56f7edb62f8d8b5cfa0847f1d0be910ef00c20f441b03299e0608b8145a0bc
+      .agents/skills/apply-gdoc-changes/references/trans-tool.md: sha256:6a5bdb82df33abfe1be5a9defee1bc3c168fb227a05016d8db505c567297c759
+      .agents/skills/changelog-audit/SKILL.md: sha256:c9c48ca2aef91b62afed6d47d7ead3bef23e3ffdde94dbb3c4909ccdc1c3f621
+      .agents/skills/consolidate-test-suites/SKILL.md: sha256:4784db86a63c6a554d5230af9253f8045a9e1ce2602bc1049ccd30102626abf1
+      .agents/skills/consolidate-test-suites/agents/openai.yaml: sha256:36ebc6fd285c98ca1210761af02b387a5809a29180293bb5ffebbd3f840bb695
+      .agents/skills/dependency-vulnerability-scan/SKILL.md: sha256:bc64189e21bd8dd0b9ed376aa07cca512b6c21aa91587063750e07a803621298
+      .agents/skills/dogfood/SKILL.md: sha256:16bd64acd020ebca5172cb80dfe1ec78a5a0ceca9491599aea0f97d1faf8c088
+      .agents/skills/github-pr-workflow/SKILL.md: sha256:eee73f4cef1e00cf4693e56e77c86b0acf52cd9f50c2d6f31ecbadbf6bb59405
+      .agents/skills/github-pr-workflow/references/review-state.md: sha256:e0333a044925e2c9bf08194a24fc3244fb52d28fb2d4d92820840156b00226f0
+      .agents/skills/hard-cut/SKILL.md: sha256:1ebb79cd15933440acaa151aeb141fd528a760941253f5da039d12283d7679f2
+      .agents/skills/hard-cut/agents/openai.yaml: sha256:817aaba7a7530bbfe98df69536836e2569f6bdba03b752860581918655478dd5
+      .agents/skills/jenkins/SKILL.md: sha256:df026845f1b424097e156e15f2a5d9b95a315d091be8a1c489502604e6b6d628
+      .agents/skills/visualization/SKILL.md: sha256:398b21aac1cac93e1212c69a89b0090b5abf8017b223369d2014ce20eb08fe22
+      .agents/skills/visualization/references/best_practice.md: sha256:10096d45e5089e94ca00d61d4bcc14519e07c7d23971489628ea43e89b56450c
+      .agents/skills/visualization/scripts/audit_visualization_patterns.py: sha256:4ef8fb602a2d5f32a099aa872f17459510e135d4148054d0795f31b7b9260540
+    content_hash: sha256:db223d53f7cab0d0066da057e6ae3aed72e24c74b64e816343a959d644814c8e
+    skill_subset:
+      - apply-gdoc-changes
+      - changelog-audit
+      - consolidate-test-suites
+      - dependency-vulnerability-scan
+      - dogfood
+      - github-pr-workflow
+      - hard-cut
+      - jenkins
+      - visualization
   - repo_url: vercel-labs/agent-browser
+    name: agent-browser
     host: github.com
     resolved_commit: 82eadcee41240b1c8477870f846bc8528e77a8a6
     resolved_ref: main
+    version: unknown
     virtual_path: skills/agent-browser
     is_virtual: true
     package_type: claude_skill
     deployed_files:
       - .agents/skills/agent-browser
+      - .agents/skills/agent-browser/SKILL.md
+    deployed_file_hashes:
+      .agents/skills/agent-browser/SKILL.md: sha256:00709861067d0cbb634609778b1be0469de6d6cef5293fcd24cbd469faaae42c
     content_hash: sha256:edad4d958bc4baf821e3391bb9889a03a8bbc0e4d7f54ee4a5f30837654fed83
+deployments:
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/agent-browser
+    runtime: null
+    scope: project
+    owners:
+      - vercel-labs/agent-browser/skills/agent-browser
+    active_owner: vercel-labs/agent-browser/skills/agent-browser
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/agent-browser/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - vercel-labs/agent-browser/skills/agent-browser
+    active_owner: vercel-labs/agent-browser/skills/agent-browser
+    content_hash: sha256:00709861067d0cbb634609778b1be0469de6d6cef5293fcd24cbd469faaae42c
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/apply-gdoc-changes
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/apply-gdoc-changes/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:450c889204b1d13aee913e3e5cb40ae7c2f072f051ceb26645a0a81975e92c57
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/apply-gdoc-changes/references/llm-analyzer-guide.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:cdf5c130af30205175b71c2ec1deaf0176b8095c8ad9910a550e3d4ad6068742
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/apply-gdoc-changes/references/module-mapping.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:1d56f7edb62f8d8b5cfa0847f1d0be910ef00c20f441b03299e0608b8145a0bc
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/apply-gdoc-changes/references/trans-tool.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:6a5bdb82df33abfe1be5a9defee1bc3c168fb227a05016d8db505c567297c759
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/changelog-audit
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/changelog-audit/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:c9c48ca2aef91b62afed6d47d7ead3bef23e3ffdde94dbb3c4909ccdc1c3f621
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/consolidate-test-suites
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/consolidate-test-suites/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:4784db86a63c6a554d5230af9253f8045a9e1ce2602bc1049ccd30102626abf1
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/consolidate-test-suites/agents/openai.yaml
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:36ebc6fd285c98ca1210761af02b387a5809a29180293bb5ffebbd3f840bb695
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/dependency-vulnerability-scan
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/dependency-vulnerability-scan/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:bc64189e21bd8dd0b9ed376aa07cca512b6c21aa91587063750e07a803621298
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/dogfood
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/dogfood/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:16bd64acd020ebca5172cb80dfe1ec78a5a0ceca9491599aea0f97d1faf8c088
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/github-pr-workflow
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/github-pr-workflow/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:eee73f4cef1e00cf4693e56e77c86b0acf52cd9f50c2d6f31ecbadbf6bb59405
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/github-pr-workflow/references/review-state.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:e0333a044925e2c9bf08194a24fc3244fb52d28fb2d4d92820840156b00226f0
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/hard-cut
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/hard-cut/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:1ebb79cd15933440acaa151aeb141fd528a760941253f5da039d12283d7679f2
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/hard-cut/agents/openai.yaml
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:817aaba7a7530bbfe98df69536836e2569f6bdba03b752860581918655478dd5
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/jenkins
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/jenkins/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:df026845f1b424097e156e15f2a5d9b95a315d091be8a1c489502604e6b6d628
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/visualization
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: null
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/visualization/SKILL.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:398b21aac1cac93e1212c69a89b0090b5abf8017b223369d2014ce20eb08fe22
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/visualization/references/best_practice.md
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:10096d45e5089e94ca00d61d4bcc14519e07c7d23971489628ea43e89b56450c
+  - kind: project-relative
+    target: agent-skills
+    value: .agents/skills/visualization/scripts/audit_visualization_patterns.py
+    runtime: null
+    scope: project
+    owners:
+      - markolo-research/markolo-shared/skills
+    active_owner: markolo-research/markolo-shared/skills
+    content_hash: sha256:4ef8fb602a2d5f32a099aa872f17459510e135d4148054d0795f31b7b9260540

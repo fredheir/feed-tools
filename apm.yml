@@ -4,8 +4,18 @@ description: APM project for feed_tools
 author: Rolf Fredheim
 dependencies:
   apm:
-    - Markolo-Research/markolo-shared/skills#main
-    - peteromallet/desloppify/desloppify/data/global#main
+    - git: Markolo-Research/markolo-shared/skills
+      ref: main
+      skills:
+        - apply-gdoc-changes
+        - changelog-audit
+        - consolidate-test-suites
+        - dependency-vulnerability-scan
+        - dogfood
+        - github-pr-workflow
+        - hard-cut
+        - jenkins
+        - visualization
     - vercel-labs/agent-browser/skills/agent-browser#main
   mcp: []
 includes: auto
