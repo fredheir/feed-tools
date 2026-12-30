@@ -16,7 +16,6 @@ dependencies:
         - hard-cut
         - jenkins
         - visualization
-    - peteromallet/desloppify/desloppify/data/global#main
     - vercel-labs/agent-browser/skills/agent-browser#main
   mcp: []
 includes: auto
