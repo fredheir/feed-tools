@@ -1,11 +1,16 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import {
+  execFileSync,
+  spawn,
+  spawnSync,
+  type ChildProcess,
+} from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 const WORKDIR = path.resolve(
   process.env.FEED_TOOLS_WORKDIR || path.resolve(import.meta.dirname, ".."),
 );
-const WORKSPACE_CHROME_BIN = path.join(
+export const WORKSPACE_CHROME_BIN = path.join(
   WORKDIR,
   "chrome-install",
   "opt",
@@ -13,6 +18,56 @@ const WORKSPACE_CHROME_BIN = path.join(
   "chrome",
   "google-chrome",
 );
+export const CHROME_LOG = path.join(WORKDIR, "chrome.log");
+
+export function defaultChromeProfile(): string {
+  return path.resolve(
+    process.env.FEED_TOOLS_CHROME_PROFILE ||
+      path.join(WORKDIR, "chrome-profile"),
+  );
+}
+
+export function spawnChrome({
+  chromeBin,
+  cdpPort,
+  profileDir,
+  logPath,
+  urls = [],
+  detached = false,
+}: {
+  chromeBin: string;
+  cdpPort: string;
+  profileDir: string;
+  logPath: string;
+  urls?: string[];
+  detached?: boolean;
+}): ChildProcess {
+  fs.mkdirSync(profileDir, { recursive: true });
+  fs.mkdirSync(path.dirname(logPath), { recursive: true });
+  const logFd = fs.openSync(logPath, "a");
+  try {
+    return spawn(
+      chromeBin,
+      [
+        `--remote-debugging-port=${cdpPort}`,
+        "--remote-debugging-address=127.0.0.1",
+        `--user-data-dir=${profileDir}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-features=LockProfileCookieDatabase",
+        "--",
+        ...urls,
+      ],
+      {
+        detached,
+        stdio: ["ignore", logFd, logFd],
+        env: { ...process.env, DISPLAY: process.env.DISPLAY || ":0" },
+      },
+    );
+  } finally {
+    fs.closeSync(logFd);
+  }
+}
 
 const MINIMUM_CHROME_VERSION = "156.0.8078.73";
 
@@ -58,14 +113,6 @@ export function assertSandboxArgs(args: string[]): void {
   }
 }
 
-function commandExists(command: string): boolean {
-  return (
-    spawnSync("sh", ["-c", `command -v ${command}`], {
-      stdio: "ignore",
-    }).status === 0
-  );
-}
-
 function commandPath(command: string): string | null {
   const result = spawnSync("sh", ["-c", `command -v ${command}`], {
     encoding: "utf8",
@@ -95,7 +142,8 @@ export function resolveChromeBin(explicit?: string | null): string | null {
     "chromium",
     "chromium-browser",
   ]) {
-    if (commandExists(command)) return commandPath(command);
+    const found = commandPath(command);
+    if (found) return found;
   }
   const macChrome =
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";

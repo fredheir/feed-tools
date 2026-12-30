@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import path from "node:path";
+import { defaultChromeProfile } from "./chrome-runtime.ts";
 import type { FeedDocument, FeedItem, FeedMedia } from "./types.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
@@ -79,7 +80,7 @@ function getFfmpegCommand(): string | null {
 function listCookieProfiles(): string[] {
   const candidates = [
     path.join(REPO_ROOT, ".chrome-cdp", "Default"),
-    path.join(REPO_ROOT, "chrome-profile", "Default"),
+    path.join(defaultChromeProfile(), "Default"),
     path.join(process.env.HOME || "", ".config", "google-chrome", "Default"),
     path.join(process.env.HOME || "", ".config", "chromium", "Default"),
   ];

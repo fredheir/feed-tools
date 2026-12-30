@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { getBrowserStatus } from "./browser-status.ts";
+import { WORKSPACE_CHROME_BIN } from "./chrome-runtime.ts";
 import { SOURCE_NAMES } from "./source-metadata.ts";
 import {
   defaultConfigPath,
@@ -14,14 +15,6 @@ import {
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, "..");
 const WORKDIR = path.resolve(process.env.FEED_TOOLS_WORKDIR || PACKAGE_ROOT);
 const DEFAULT_CONFIG_PATH = defaultConfigPath(WORKDIR);
-const WORKSPACE_CHROME_BIN = path.join(
-  WORKDIR,
-  "chrome-install",
-  "opt",
-  "google",
-  "chrome",
-  "google-chrome",
-);
 
 export const DEFAULT_CDP_PORTS = [9222, 9223, 9333];
 
