@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // @ts-check
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import packageManifest from "../package.json" with { type: "json" };
 import { getCdpVersionUrls, probeCdpEndpoint } from "../lib/browser.ts";
-import { assertChromeBinaryVersion } from "../lib/chrome-runtime.ts";
+import {
+  assertChromeBinaryVersion,
+  spawnChrome,
+} from "../lib/chrome-runtime.ts";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
 const localPrefix = path.join(rootDir, ".local");
@@ -212,24 +215,13 @@ function launchWorkspaceChrome(cdpPort) {
       `CDP port ${cdpPort} is already in use; choose another port with --cdp`,
     );
   }
-  fs.mkdirSync(chromeProfile, { recursive: true });
-  const logFd = fs.openSync(chromeLog, "a");
-  const child = spawn(
+  const child = spawnChrome({
     chromeBin,
-    [
-      `--remote-debugging-port=${cdpPort}`,
-      "--remote-debugging-address=127.0.0.1",
-      `--user-data-dir=${chromeProfile}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-features=LockProfileCookieDatabase",
-    ],
-    {
-      detached: true,
-      stdio: ["ignore", logFd, logFd],
-      env: { ...process.env, DISPLAY: process.env.DISPLAY || ":0" },
-    },
-  );
+    cdpPort,
+    profileDir: chromeProfile,
+    logPath: chromeLog,
+    detached: true,
+  });
   const deadline = Date.now() + cdpProbeTimeoutMs;
   while (Date.now() < deadline) {
     if (probeCdpEndpoint(cdpPort).ok) {

@@ -91,6 +91,21 @@ describe("feed-signin helpers", () => {
     });
   });
 
+  test("follows FEED_TOOLS_CHROME_PROFILE by default", () => {
+    const profile = makeTempDir("feed-signin-env-");
+    const previous = process.env.FEED_TOOLS_CHROME_PROFILE;
+    process.env.FEED_TOOLS_CHROME_PROFILE = profile;
+    try {
+      expect(getSigninStatus(["x"]).profileDir).toBe(profile);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.FEED_TOOLS_CHROME_PROFILE;
+      } else {
+        process.env.FEED_TOOLS_CHROME_PROFILE = previous;
+      }
+    }
+  });
+
   test("rejects occupied non-CDP endpoints before launching Chrome", async () => {
     const child = spawn(process.execPath, [
       "-e",

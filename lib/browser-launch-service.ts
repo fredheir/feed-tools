@@ -1,20 +1,16 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
 
 import { createBrowserSession } from "./browser.ts";
 import { getBrowserStatus } from "./browser-status.ts";
 import {
+  CHROME_LOG,
   assertChromeBinaryVersion,
   assertSupportedChromeVersion,
+  defaultChromeProfile,
   resolveChromeBin,
+  spawnChrome,
 } from "./chrome-runtime.ts";
 
-const WORKDIR = path.resolve(
-  process.env.FEED_TOOLS_WORKDIR || path.resolve(import.meta.dirname, ".."),
-);
-const DEFAULT_CHROME_PROFILE = path.join(WORKDIR, "chrome-profile");
-const DEFAULT_CHROME_LOG = path.join(WORKDIR, "chrome.log");
 const DEFAULT_CDP_PORT = 9223;
 const CDP_PROBE_TIMEOUT_MS = 20_000;
 
@@ -42,12 +38,6 @@ interface BrowserStartResult {
 
 function sleepMilliseconds(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-function defaultProfileDir(): string {
-  return path.resolve(
-    process.env.FEED_TOOLS_CHROME_PROFILE || DEFAULT_CHROME_PROFILE,
-  );
 }
 
 function defaultCdp(): string {
@@ -82,8 +72,8 @@ export async function startBrowser(
   }
   const cdp = options.cdp || String(options.cdpPort || defaultCdp());
   const launchCdp = cdpLaunchPort(cdp);
-  const profileDir = path.resolve(options.profileDir || defaultProfileDir());
-  const logPath = path.resolve(options.logPath || DEFAULT_CHROME_LOG);
+  const profileDir = path.resolve(options.profileDir || defaultChromeProfile());
+  const logPath = path.resolve(options.logPath || CHROME_LOG);
   const chromeBin = resolveChromeBin(options.chromeBin);
   const reuseExisting = options.reuseExisting !== false;
 
@@ -121,23 +111,13 @@ export async function startBrowser(
   }
 
   assertChromeBinaryVersion(chromeBin);
-  fs.mkdirSync(profileDir, { recursive: true });
-  fs.mkdirSync(path.dirname(logPath), { recursive: true });
-  const logFd = fs.openSync(logPath, "a");
-  const args = [
-    `--remote-debugging-port=${launchCdp}`,
-    "--remote-debugging-address=127.0.0.1",
-    `--user-data-dir=${profileDir}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-features=LockProfileCookieDatabase",
-    "--",
-    ...(options.urls || []),
-  ];
-  const child: ChildProcess = spawn(chromeBin, args, {
+  const child = spawnChrome({
+    chromeBin,
+    cdpPort: launchCdp,
+    profileDir,
+    logPath,
+    urls: options.urls || [],
     detached: true,
-    stdio: ["ignore", logFd, logFd],
-    env: { ...process.env, DISPLAY: process.env.DISPLAY || ":0" },
   });
   let childError: Error | null = null;
   child.once("error", (error) => {

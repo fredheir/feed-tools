@@ -620,17 +620,29 @@ exec '${process.execPath}' -e '
       { mode: 0o755 },
     );
 
+    const logPath = path.join(workdir, "chrome.log");
     const result = await startBrowser({
       cdp: `http://127.0.0.1:${port}`,
       chromeBin,
       profileDir: path.join(workdir, "profile"),
-      logPath: path.join(workdir, "chrome.log"),
+      logPath,
       reuseExisting: false,
       urls: ["https://example.test/", "about:blank"],
     });
 
     try {
       expect(result.launched).toBe(true);
+      if (process.platform === "linux") {
+        const realLogPath = fs.realpathSync(logPath);
+        const openTargets = fs.readdirSync("/proc/self/fd").flatMap((fd) => {
+          try {
+            return [fs.readlinkSync(path.join("/proc/self/fd", fd))];
+          } catch {
+            return [];
+          }
+        });
+        expect(openTargets).not.toContain(realLogPath);
+      }
       expect(fs.readFileSync(argsPath, "utf8")).not.toContain("--no-sandbox");
       expect(
         fs.readFileSync(argsPath, "utf8").trim().split("\n").slice(-3),

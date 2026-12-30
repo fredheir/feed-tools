@@ -1,13 +1,16 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { getBrowserStatus } from "./browser-status.ts";
 import {
+  CHROME_LOG,
   assertChromeBinaryVersion,
   assertSupportedChromeVersion,
+  defaultChromeProfile,
   resolveChromeBin,
+  spawnChrome,
 } from "./chrome-runtime.ts";
 import {
   SOURCE_SIGNIN_TARGETS,
@@ -15,9 +18,6 @@ import {
 } from "./source-metadata.ts";
 import type { FeedSourceName } from "./types.ts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const CHROME_PROFILE = path.join(REPO_ROOT, "chrome-profile");
-const CHROME_LOG = path.join(REPO_ROOT, "chrome.log");
 export const DEFAULT_CDP_PORT = "9222";
 export const DEFAULT_INTERVAL_MS = 30_000;
 export const DEFAULT_TIMEOUT_MS = 20 * 60_000;
@@ -136,7 +136,7 @@ function matchesAuthCookies(
 
 export function getSigninStatus(
   sources: FeedSourceName[],
-  profileDir = CHROME_PROFILE,
+  profileDir = defaultChromeProfile(),
 ): SigninStatusResult {
   const stores = findCookieStores(profileDir);
   const cookies = sources.length > 0 ? readCookiesFromStores(stores) : [];
@@ -167,7 +167,7 @@ export function launchChrome({
   sources,
   cdpPort = DEFAULT_CDP_PORT,
   chromeBin = resolveChromeBin() || "",
-  profileDir = CHROME_PROFILE,
+  profileDir = defaultChromeProfile(),
   logPath = CHROME_LOG,
 }: {
   sources: FeedSourceName[];
@@ -193,24 +193,13 @@ export function launchChrome({
     );
   }
   assertChromeBinaryVersion(chromeBin);
-  fs.mkdirSync(profileDir, { recursive: true });
-  const logFd = fs.openSync(logPath, "a");
-  const child = spawn(
+  const child = spawnChrome({
     chromeBin,
-    [
-      `--remote-debugging-port=${cdpPort}`,
-      "--remote-debugging-address=127.0.0.1",
-      `--user-data-dir=${profileDir}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-features=LockProfileCookieDatabase",
-      ...sources.map((source) => SOURCE_SIGNIN_TARGETS[source].url),
-    ],
-    {
-      stdio: ["ignore", logFd, logFd],
-      env: { ...process.env, DISPLAY: process.env.DISPLAY || ":0" },
-    },
-  ) as FeedSigninChromeProcess;
+    cdpPort,
+    profileDir,
+    logPath,
+    urls: sources.map((source) => SOURCE_SIGNIN_TARGETS[source].url),
+  }) as FeedSigninChromeProcess;
   child.logPath = logPath;
   child.profileDir = profileDir;
   return child;
@@ -225,7 +214,7 @@ export async function runSigninWait({
   sources,
   intervalMs = DEFAULT_INTERVAL_MS,
   timeoutMs = DEFAULT_TIMEOUT_MS,
-  profileDir = CHROME_PROFILE,
+  profileDir = defaultChromeProfile(),
   child,
   isInterrupted = () => false,
   onStatus,
