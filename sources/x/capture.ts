@@ -1,91 +1,7 @@
-#!/usr/bin/env node
-import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
-import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
+import type { SourceManifest } from "../../lib/source-manifest.ts";
+import type { BrowserSession, FeedDocument } from "../../lib/types.ts";
 import { jitterTimeout } from "../../lib/browser.ts";
-import { isPlainObject, normalizeItemShape } from "../../lib/item-shape.ts";
-import type {
-  BrowserSession,
-  CaptureAdapter,
-  FeedBrowserConfig,
-  FeedDocument,
-} from "../../lib/types.ts";
-
-type XExtractionMeta = {
-  article_count: number;
-  hydrated_count: number;
-  incomplete_count: number;
-};
-
-type RawXExtractionItem = Parameters<typeof normalizeItemShape>[0] & {
-  capture_incomplete?: boolean | null;
-};
-
-type RawXExtractionPayload = {
-  captured_at?: string | null;
-  items: RawXExtractionItem[];
-  meta?: Partial<XExtractionMeta> | null;
-};
-
-type XNormalizedExtractionDocument = FeedDocument & {
-  meta?: XExtractionMeta;
-};
-
-function assertRawXExtractionPayload(
-  payload: unknown,
-): asserts payload is RawXExtractionPayload {
-  if (!isPlainObject(payload) || !Array.isArray(payload.items)) {
-    throw new Error("Invalid x extraction payload");
-  }
-}
-
-function parseXExtractionMeta(meta: unknown): XExtractionMeta {
-  if (!isPlainObject(meta)) {
-    throw new Error("Invalid x extraction meta");
-  }
-  const articleCount = meta.article_count;
-  const hydratedCount = meta.hydrated_count;
-  const incompleteCount = meta.incomplete_count;
-  if (
-    typeof articleCount !== "number" ||
-    !Number.isFinite(articleCount) ||
-    typeof hydratedCount !== "number" ||
-    !Number.isFinite(hydratedCount) ||
-    typeof incompleteCount !== "number" ||
-    !Number.isFinite(incompleteCount)
-  ) {
-    throw new Error("Invalid x extraction meta");
-  }
-  return {
-    article_count: articleCount,
-    hydrated_count: hydratedCount,
-    incomplete_count: incompleteCount,
-  };
-}
-
-function normalizeXExtractionDocument(
-  payload: unknown,
-): XNormalizedExtractionDocument {
-  assertRawXExtractionPayload(payload);
-  const capturedAt =
-    typeof payload.captured_at === "string" && payload.captured_at
-      ? payload.captured_at
-      : new Date().toISOString();
-  const meta = parseXExtractionMeta(payload.meta);
-
-  return {
-    schema_version: 1,
-    source: "x",
-    captured_at: capturedAt,
-    items: payload.items.map((item, index) =>
-      normalizeItemShape(item, { source: "x", index: index + 1 }),
-    ),
-    meta,
-  };
-}
+import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
 
 function buildExtractionScript(limit: number): string {
   return buildBrowserRuntimeScript(
@@ -436,7 +352,7 @@ function buildExtractionScript(limit: number): string {
     });
 
     const hydrated = items.filter((item) => isHydratedItem(item));
-    const incomplete = items.filter((item) => !isHydratedItem(item));
+
 
     return JSON.stringify({
       schema_version: 1,
@@ -452,141 +368,25 @@ function buildExtractionScript(limit: number): string {
           relationship_confidence: item.thread.has_thread_line && idx < hydrated.length - 1 ? "medium" : null
         }
       })),
-      meta: {
-        article_count: articles.length,
-        hydrated_count: hydrated.length,
-        incomplete_count: incomplete.length
-      }
     });
     `,
   );
 }
 
-function prepareXFeed(browser: BrowserSession): void {
-  const shortWait = jitterTimeout(900, 300);
-  const mediumWait = jitterTimeout(1600, 500);
-  const hydrationWait = jitterTimeout(3500, 900);
-  browser.ensureTab(
-    ["https://x.com/", "https://twitter.com/"],
-    "https://x.com/home",
-  );
-  browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
-  browser.tryWaitForFunction(
-    `(() => {
-      const articleCount = document.querySelectorAll('article').length;
-      const text = document.body?.innerText || "";
-      return articleCount > 0 || text.includes("For you") || text.includes("Following");
-    })()`,
-    mediumWait,
-  );
-  browser.tryWaitForFunction(
-    `(() => {
-      const articles = Array.from(document.querySelectorAll('article')).slice(0, 6);
-      if (articles.length === 0) return false;
-      return articles.some((article) => {
-        const hasText = Boolean(article.querySelector('[data-testid="tweetText"]'));
-        const hasAvatar = Boolean(
-          article.querySelector('[data-testid="Tweet-User-Avatar"] img[src]') ||
-          article.querySelector('img[src*="pbs.twimg.com/profile_images/"]')
-        );
-        const hasStatusLink = Array.from(article.querySelectorAll('a[href]')).some((link) => {
-          const href = link.href || '';
-          return /\\/status\\/\\d+$/.test(href) && !/\\/analytics$/.test(href);
-        });
-        return hasText && hasAvatar && hasStatusLink;
-      });
-    })()`,
-    hydrationWait,
-  );
-  assertFeedPageAccessible({ sourceName: "x", browser });
-  browser.evalText(`(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
-    return JSON.stringify({ ok: true });
-  })()`);
-  browser.tryWaitForFunction(
-    `(() => {
-      const articleCount = document.querySelectorAll('article').length;
-      const text = document.body?.innerText || "";
-      return articleCount > 0 || text.includes("For you") || text.includes("Following");
-    })()`,
-    jitterTimeout(900, 300),
-  );
-  browser.tryWaitForFunction(
-    `(() => {
-      const articles = Array.from(document.querySelectorAll('article')).slice(0, 6);
-      if (articles.length === 0) return false;
-      return articles.filter((article) => {
-        const hasText = Boolean(article.querySelector('[data-testid="tweetText"]'));
-        const hasAvatar = Boolean(
-          article.querySelector('[data-testid="Tweet-User-Avatar"] img[src]') ||
-          article.querySelector('img[src*="pbs.twimg.com/profile_images/"]')
-        );
-        const hasStatusLink = Array.from(article.querySelectorAll('a[href]')).some((link) => {
-          const href = link.href || '';
-          return /\\/status\\/\\d+$/.test(href) && !/\\/analytics$/.test(href);
-        });
-        return hasText && hasAvatar && hasStatusLink;
-      }).length >= Math.min(3, articles.length);
-    })()`,
-    hydrationWait,
-  );
+function readPage(browser: BrowserSession, limit: number) {
+  const script = buildExtractionScript(limit);
+  let best = browser.evalJson<FeedDocument>(script);
+  for (const delay of [1200, 2200]) {
+    if (best.items.length >= limit) break;
+    browser.waitMilliseconds(jitterTimeout(delay, delay / 3));
+    const candidate = browser.evalJson<FeedDocument>(script);
+    if (candidate.items.length > best.items.length) best = candidate;
+  }
+  return best;
 }
 
-async function captureDocument({
-  limit = 12,
-  browserOptions = {},
-}: {
-  limit?: number;
-  browserOptions?: FeedBrowserConfig;
-}): Promise<FeedDocument> {
-  return captureBrowserFeed({
-    sourceName: "x",
-    limit,
-    browserOptions,
-    prepareFeed: prepareXFeed,
-    captureBatch({ browser, limit, collectItems }) {
-      let bestDocument: XNormalizedExtractionDocument | null = null;
-      const attempts = [
-        { waitMs: 0, allowReload: false },
-        { waitMs: jitterTimeout(1200, 400), allowReload: false },
-        { waitMs: jitterTimeout(2200, 600), allowReload: false },
-      ];
-
-      for (const attempt of attempts) {
-        if (attempt.waitMs > 0) browser.waitMilliseconds(attempt.waitMs);
-        if (attempt.allowReload) prepareXFeed(browser);
-
-        const candidate = normalizeXExtractionDocument(
-          browser.evalJson(buildExtractionScript(limit)),
-        );
-        if (
-          !bestDocument ||
-          candidate.items.length > bestDocument.items.length ||
-          (candidate.meta?.hydrated_count || 0) >
-            (bestDocument.meta?.hydrated_count || 0)
-        ) {
-          bestDocument = candidate;
-        }
-        if (candidate.items.length >= limit) break;
-      }
-
-      collectItems(bestDocument?.items || []);
-    },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({ sourceName: "x", browser, document });
-    },
-  });
-}
-
-const source = {
+export const source = {
   name: "x",
-  captureDocument,
-} satisfies CaptureAdapter;
-const prepareFeed = prepareXFeed;
-
-export {
   buildExtractionScript,
-  normalizeXExtractionDocument,
-  source,
-  prepareFeed,
-};
+  readPage,
+} satisfies SourceManifest;

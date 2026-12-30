@@ -1,22 +1,13 @@
-#!/usr/bin/env node
+import type { SourceManifest } from "../../lib/source-manifest.ts";
+import type { FeedItem, FeedMedia } from "../../lib/types.ts";
+import { SOURCE_SIGNIN_TARGETS } from "../../lib/source-metadata.ts";
 import {
   buildBrowserRuntimeScript,
   normalizeCount,
   makeAbsoluteUrl,
 } from "../browser-runtime/core.ts";
-import { assertFeedUrlAccessible } from "../../lib/source-capture.ts";
-import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
-import { jitterTimeout } from "../../lib/browser.ts";
-import type {
-  BrowserSession,
-  CaptureAdapter,
-  FeedBrowserConfig,
-  FeedDocument,
-  FeedItem,
-  FeedMedia,
-} from "../../lib/types.ts";
 
-const TIKTOK_BASE_URL = "https://www.tiktok.com";
+const TIKTOK_BASE_URL = new URL(SOURCE_SIGNIN_TARGETS.tiktok.url).origin;
 interface BrowserElement {
   currentSrc?: string;
   src?: string;
@@ -270,7 +261,7 @@ function buildTikTokItemsFromDom(limit: number): FeedItem[] {
   });
 }
 
-export function buildExtractionScript(limit: number): string {
+function buildExtractionScript(limit: number): string {
   return buildBrowserRuntimeScript(
     limit,
     `
@@ -297,112 +288,13 @@ export function buildExtractionScript(limit: number): string {
       source: "tiktok",
       captured_at: new Date().toISOString(),
       items,
-      meta: {
-        universal_count: universalItems.length,
-        universal_item_count: universalItemsOut.length,
-        dom_item_count: domItems.length,
-        dom_count: document.querySelectorAll('article[data-e2e="recommend-list-item-container"]').length,
-      },
     });
     `,
   );
 }
 
-function prepareTikTokFeed(browser: BrowserSession): void {
-  const shortWait = jitterTimeout(900, 300);
-  const mediumWait = jitterTimeout(1800, 500);
-  const longWait = jitterTimeout(3500, 900);
-  browser.ensureUrl("https://www.tiktok.com/");
-  browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
-  browser.tryWaitForFunction(
-    `(() => {
-      const articles = document.querySelectorAll('article[data-e2e="recommend-list-item-container"]').length;
-      const videos = document.querySelectorAll('video').length;
-      const text = document.body?.innerText || "";
-      return articles > 0 || videos > 0 || text.includes("For You");
-    })()`,
-    mediumWait,
-  );
-  browser.tryWaitForFunction(
-    `(() => {
-      const items = window.__$UNIVERSAL_DATA$__?.__DEFAULT_SCOPE__?.["webapp.updated-items"];
-      return Array.isArray(items) && items.length > 0;
-    })()`,
-    longWait,
-  );
-  assertFeedUrlAccessible({ sourceName: "tiktok", browser });
-  browser.evalText(`(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
-    return JSON.stringify({ ok: true });
-  })()`);
-}
-
-async function captureDocument({
-  limit = 12,
-  browserOptions = {},
-}: {
-  limit?: number;
-  browserOptions?: FeedBrowserConfig;
-}): Promise<FeedDocument> {
-  return captureBrowserFeed({
-    sourceName: "tiktok",
-    limit,
-    browserOptions,
-    prepareFeed: prepareTikTokFeed,
-    captureBatch({ browser, limit, collectedItems, collectItems }) {
-      const extractionScript = buildExtractionScript(limit);
-      const mergeBatch = (document: FeedDocument): void => {
-        collectItems(document.items);
-      };
-
-      mergeBatch(browser.evalJson(extractionScript));
-
-      const scrollPasses = Math.max(4, Math.min(12, limit + 2));
-      let stagnantPasses = 0;
-      for (
-        let index = 0;
-        index < scrollPasses &&
-        collectedItems.length < limit &&
-        stagnantPasses < 3;
-        index += 1
-      ) {
-        const beforeCount = collectedItems.length;
-        const beforeMetrics = browser.evalJson<{
-          scrollY: number;
-          universalCount: number;
-          articleCount: number;
-        }>(`(() => JSON.stringify({
-          scrollY: window.scrollY,
-          universalCount: Array.isArray(window.__$UNIVERSAL_DATA$__?.__DEFAULT_SCOPE__?.["webapp.updated-items"])
-            ? window.__$UNIVERSAL_DATA$__.__DEFAULT_SCOPE__["webapp.updated-items"].length
-            : 0,
-          articleCount: document.querySelectorAll('article[data-e2e="recommend-list-item-container"]').length
-        }))()`);
-        browser.evalText(`(() => {
-          window.scrollBy({ top: Math.round(window.innerHeight * 0.92), behavior: "instant" });
-          return JSON.stringify({ ok: true, y: window.scrollY });
-        })()`);
-        browser.tryWaitForFunction(
-          `(() => {
-            const items = window.__$UNIVERSAL_DATA$__?.__DEFAULT_SCOPE__?.["webapp.updated-items"];
-            const universalCount = Array.isArray(items) ? items.length : 0;
-            const articleCount = document.querySelectorAll('article[data-e2e="recommend-list-item-container"]').length;
-            return universalCount > ${Number(beforeMetrics.universalCount) || 0} || articleCount > ${Number(beforeMetrics.articleCount) || 0};
-          })()`,
-          3000,
-        );
-        mergeBatch(browser.evalJson(extractionScript));
-        stagnantPasses =
-          collectedItems.length === beforeCount ? stagnantPasses + 1 : 0;
-      }
-    },
-  });
-}
-
-const source = {
+export const source = {
   name: "tiktok",
-  captureDocument,
-} satisfies CaptureAdapter;
-const prepareFeed = prepareTikTokFeed;
-
-export { buildTikTokItemsFromUniversalData, source, prepareFeed };
+  buildExtractionScript,
+} satisfies SourceManifest;
+export { buildTikTokItemsFromUniversalData };

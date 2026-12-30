@@ -9,7 +9,8 @@ import {
 import { requireArgValue } from "./cli-args.ts";
 import { combineDocuments } from "./document-ops.ts";
 import { DEFAULT_CAPTURE_LIMIT, parseCaptureLimit } from "./capture-limit.ts";
-import { getCaptureHandler } from "../sources/registry.ts";
+import { getSourceManifest } from "../sources/manifest.ts";
+import { runSourceCapture } from "./source-capture.ts";
 import { SOURCE_NAME_SET } from "./source-metadata.ts";
 import type {
   FeedBrowserConfig,
@@ -183,11 +184,11 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       ...getCaptureBrowserOptions(config, sourceName),
       ...browserOptions,
     };
-    const captureHandler = getCaptureHandler(sourceName);
-    if (!captureHandler) {
+    const adapter = getSourceManifest(sourceName);
+    if (!adapter) {
       throw new Error(`Unsupported source: ${sourceName}`);
     }
-    const { document, needsClassification } = await captureHandler({
+    const { document, needsClassification } = await runSourceCapture(adapter, {
       limit,
       assetsDir: assetsDir || getAssetsDir(config, sourceName),
       saveDir: sourceSaveDir,

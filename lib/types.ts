@@ -273,39 +273,18 @@ export interface CategoryAssignment {
   selection: string | string[];
 }
 
-export interface CaptureAdapter {
-  name: FeedSourceName;
-  captureDocument: (options: {
-    limit: number;
-    browserOptions: NormalizedBrowserOptions;
-  }) => Promise<FeedDocument>;
-}
-
 export interface BrowserSession {
-  options: NormalizedBrowserOptions;
-  run: (
-    commandArgs: string[],
-    commandOptions?: FeedBrowserConfig & { commandTimeoutMs?: number },
-  ) => string;
   getCurrentUrl: () => string;
-  getTitle: () => string;
   listTabs: () => Array<{ index: number; url?: string }>;
   switchToTab: (index: number) => void;
   openNewTab: (url: string) => void;
   openPathOrUrl: (target: string) => void;
   reloadCurrentTab: () => void;
   waitMilliseconds: (milliseconds: number) => void;
-  waitForLoad: (state?: string, timeoutMs?: number | null) => void;
-  tryWaitForLoad: (state?: string, timeoutMs?: number | null) => boolean;
-  waitForUrl: (urlPattern: string, timeoutMs?: number | null) => void;
-  waitForText: (text: string, timeoutMs?: number | null) => void;
-  tryWaitForText: (text: string, timeoutMs?: number | null) => boolean;
-  waitForFunction: (expression: string, timeoutMs?: number | null) => void;
   tryWaitForFunction: (
     expression: string,
     timeoutMs?: number | null,
   ) => boolean;
-  waitForSelector: (selector: string, timeoutMs?: number | null) => void;
   ensureTab: (urlPrefix: string | string[], openUrl: string) => string;
   ensureUrl: (url: string) => string;
   evalJson: <T = unknown>(script: string) => T;

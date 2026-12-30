@@ -1,19 +1,5 @@
-#!/usr/bin/env node
+import type { SourceManifest } from "../../lib/source-manifest.ts";
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
-import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
-import { jitterTimeout } from "../../lib/browser.ts";
-import { isPlainObject, normalizeItemShape } from "../../lib/item-shape.ts";
-import type {
-  BrowserSession,
-  CaptureAdapter,
-  FeedBrowserConfig,
-  FeedDocument,
-  FeedItem,
-} from "../../lib/types.ts";
 
 type RawYouTubeCard = {
   kind?: "video" | "short";
@@ -28,28 +14,6 @@ type RawYouTubeCard = {
   profileImageUrl?: string | null;
   sponsored?: boolean | null;
 };
-
-type RawYouTubeExtractionPayload = {
-  captured_at?: string | null;
-  cards: RawYouTubeCard[];
-};
-
-function extractYouTubeVideoId(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url, "https://www.youtube.com");
-    if (parsed.hostname === "youtu.be") {
-      return parsed.pathname.replace(/^\/+/, "").split("/")[0] || null;
-    }
-    const watchId = parsed.searchParams.get("v");
-    if (watchId) return watchId;
-    const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)/);
-    if (shortsMatch) return shortsMatch[1] || null;
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 function parseDurationSeconds(value: string | null | undefined): number | null {
   const text = String(value || "").trim();
@@ -95,98 +59,43 @@ function cleanText(value: string | null | undefined): string {
   return rawText.replace(/\s+/g, " ").trim();
 }
 
-function normalizeYouTubeCardsToItems(
-  cards: RawYouTubeCard[],
-  limit: number,
-): FeedItem[] {
-  return cards
-    .filter((card) => cleanText(card?.title) && cleanText(card?.url))
-    .slice(0, limit)
-    .map((card, idx) =>
-      normalizeItemShape(
-        {
-          source: "youtube",
-          source_item_id: extractYouTubeVideoId(card.url),
-          index: idx + 1,
-          url: card.url ?? null,
-          author: {
-            handle: cleanText(card.authorName) || null,
-            display_name: cleanText(card.authorName) || null,
-            profile_image_url: cleanText(card.profileImageUrl) || null,
-            profile_image_local: null,
-          },
-          content: {
-            text: `${card.sponsored ? "[Sponsored] " : ""}${cleanText(card.title)}`,
-          },
-          stats: {
-            reply: null,
-            share: null,
-            like: null,
-            view: cleanText(card.viewText) || null,
-          },
-          media: [
-            {
-              src: cleanText(card.thumbnailUrl) || null,
-              href: cleanText(card.url) || null,
-              alt: cleanText(card.title) || null,
-              media_kind: "video" as const,
-              download_video: false,
-              duration: parseDurationSeconds(card.durationText),
-              source: "youtube",
-            },
-          ].filter((media) => media.src || media.href),
-          cards: [],
-          thread: {
-            has_thread_line: false,
-            thread_line_height: null,
-            thread_line_x: null,
-            child_candidate_index: null,
-            child_candidate_handle: null,
-            child_candidate_url: null,
-            relationship_confidence: null,
-          },
-          embedded_links: (() => {
-            const links: Array<{
-              href?: string | null;
-              text?: string | null;
-              kind?: string | null;
-            }> = [];
-            if (card.authorUrl) {
-              links.push({
-                href: cleanText(card.authorUrl),
-                text: cleanText(card.authorName) || null,
-                kind: "entity",
-              });
-            }
-            return links;
-          })(),
-        },
-        { source: "youtube", index: idx + 1 },
-      ),
-    );
-}
-
-function assertRawYouTubeExtractionPayload(
-  payload: unknown,
-): asserts payload is RawYouTubeExtractionPayload {
-  if (!isPlainObject(payload) || !Array.isArray(payload.cards)) {
+function readCards(payload: Record<string, unknown>) {
+  if (!Array.isArray(payload.cards))
     throw new Error("Invalid youtube extraction payload");
-  }
-}
-
-function normalizeYouTubeExtractionDocument(payload: unknown): FeedDocument {
-  assertRawYouTubeExtractionPayload(payload);
-  const capturedAt =
-    typeof payload.captured_at === "string" && payload.captured_at
-      ? payload.captured_at
-      : new Date().toISOString();
-
-  return {
-    schema_version: 1,
-    source: "youtube",
-    captured_at: capturedAt,
-    items: normalizeYouTubeCardsToItems(payload.cards, payload.cards.length),
-  };
+  return (payload.cards as RawYouTubeCard[])
+    .filter((card) => cleanText(card?.title) && cleanText(card?.url))
+    .map((card) => ({
+      url: card.url,
+      author: {
+        handle: cleanText(card.authorName),
+        display_name: cleanText(card.authorName),
+        profile_image_url: cleanText(card.profileImageUrl),
+      },
+      content: {
+        text: `${card.sponsored ? "[Sponsored] " : ""}${cleanText(card.title)}`,
+      },
+      stats: { view: cleanText(card.viewText) },
+      media: [
+        {
+          src: cleanText(card.thumbnailUrl) || null,
+          href: cleanText(card.url),
+          alt: cleanText(card.title),
+          media_kind: "video",
+          download_video: false,
+          duration: parseDurationSeconds(card.durationText),
+          source: "youtube",
+        },
+      ],
+      embedded_links: card.authorUrl
+        ? [
+            {
+              href: cleanText(card.authorUrl),
+              text: cleanText(card.authorName) || null,
+              kind: "entity",
+            },
+          ]
+        : [],
+    }));
 }
 
 function buildExtractionScript(limit: number): string {
@@ -369,131 +278,8 @@ function buildExtractionScript(limit: number): string {
   );
 }
 
-function isBlockedYouTubeHome(browser: BrowserSession): boolean {
-  const currentUrl = browser.getCurrentUrl() || "";
-  const pageText = browser.snapshotText(["-c"], 5000) || "";
-  return (
-    /consent|sorry/i.test(currentUrl) ||
-    /Turn on history|Make YouTube your own/i.test(pageText)
-  );
-}
-
-function assertYouTubeCaptureReady(
-  browser: BrowserSession,
-  document: FeedDocument,
-): void {
-  assertAuthenticatedCapture({ sourceName: "youtube", browser, document });
-  if (document.items.length === 0) {
-    throw new Error(
-      "Capture failed for youtube: no homepage items were extracted",
-    );
-  }
-}
-
-function prepareYouTubeFeed(browser: BrowserSession): void {
-  const shortWait = jitterTimeout(1000, 250);
-  const mediumWait = jitterTimeout(2500, 750);
-  const longWait = jitterTimeout(5000, 1000);
-  browser.ensureUrl("https://www.youtube.com/");
-  if (isBlockedYouTubeHome(browser)) {
-    for (const tab of browser.listTabs()) {
-      if (!String(tab.url || "").startsWith("https://www.youtube.com/")) {
-        continue;
-      }
-      browser.switchToTab(tab.index);
-      browser.tryWaitForFunction(
-        "document.readyState === 'complete'",
-        shortWait,
-      );
-      if (!isBlockedYouTubeHome(browser)) break;
-    }
-  }
-  browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
-  browser.tryWaitForFunction(
-    `(() => {
-      const hasFeedTabs = document.querySelectorAll('[role="tab"]').length > 0;
-      const hasVideoCards = document.querySelectorAll('div.ytLockupViewModelHost, ytd-rich-item-renderer, ytd-video-renderer').length > 0;
-      const hasShortsCards = document.querySelectorAll('ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2').length > 0;
-      return hasFeedTabs && (hasVideoCards || hasShortsCards);
-    })()`,
-    mediumWait,
-  );
-  browser.tryWaitForFunction(
-    `(() => {
-      const text = document.body?.innerText || "";
-      return !text.includes("Turn on history") && !text.includes("Leave history off");
-    })()`,
-    longWait,
-  );
-  assertFeedPageAccessible({ sourceName: "youtube", browser });
-  browser.evalText(`(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
-    return JSON.stringify({ ok: true });
-  })()`);
-}
-
-async function captureDocument({
-  limit = 12,
-  browserOptions = {},
-}: {
-  limit?: number;
-  browserOptions?: FeedBrowserConfig;
-}): Promise<FeedDocument> {
-  return captureBrowserFeed({
-    sourceName: "youtube",
-    limit,
-    browserOptions,
-    prepareFeed: prepareYouTubeFeed,
-    captureBatch({ browser, limit, collectedItems, collectItems }) {
-      const extractionScript = buildExtractionScript(limit);
-      const mergeBatch = (document: FeedDocument): void => {
-        collectItems(document.items);
-      };
-
-      mergeBatch(
-        normalizeYouTubeExtractionDocument(browser.evalJson(extractionScript)),
-      );
-
-      const scrollPasses = Math.max(2, Math.min(6, limit));
-      for (
-        let index = 0;
-        index < scrollPasses && collectedItems.length < limit;
-        index += 1
-      ) {
-        browser.evalText(`(() => {
-          window.scrollBy({ top: Math.round(window.innerHeight * 0.8), behavior: "instant" });
-          return JSON.stringify({ ok: true, y: window.scrollY });
-        })()`);
-        browser.tryWaitForFunction(
-          `(() => document.querySelectorAll('div.ytLockupViewModelHost, ytd-rich-item-renderer, ytd-video-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2').length > ${collectedItems.length})()`,
-          2500,
-        );
-        mergeBatch(
-          normalizeYouTubeExtractionDocument(
-            browser.evalJson(extractionScript),
-          ),
-        );
-      }
-    },
-    afterCapture({ browser, document }) {
-      assertYouTubeCaptureReady(browser, document);
-    },
-  });
-}
-
-const source = {
+export const source = {
   name: "youtube",
-  captureDocument,
-} satisfies CaptureAdapter;
-
-const prepareFeed = prepareYouTubeFeed;
-
-export {
   buildExtractionScript,
-  extractYouTubeVideoId,
-  assertYouTubeCaptureReady,
-  normalizeYouTubeCardsToItems,
-  normalizeYouTubeExtractionDocument,
-  prepareFeed,
-  source,
-};
+  readItems: readCards,
+} satisfies SourceManifest;

@@ -206,11 +206,11 @@ The Facebook CiC adapter reads the rendered DOM directly
 accessibility-tree path is still the default for the regular
 (non-CiC) capture flow.
 
-`youtube`, `instagram`, and `facebook` extraction emit non-canonical
-payloads; `lib/cic/ingest.ts` runs per-source pre-normalisers
-(`normalizeYouTubeExtractionDocument`,
-`normalizeInstagramExtractionDocument`,
-`normalizeFacebookExtractionDocument`) before merging.
+`lib/feed-item-collection.ts` validates and deduplicates both capture paths.
+The YouTube adapter maps cards to items before collection.
+`prep` lists blocked URLs and login control labels. Check controls and headings,
+never post text. When `checkTextOnEmptyOnly` is true (Instagram and TikTok),
+check labels only if extraction returns no posts. Blocked URLs always apply.
 
 ### CLI
 

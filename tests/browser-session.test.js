@@ -83,25 +83,19 @@ describe("browserUrlMatchesTarget", () => {
 });
 
 describe("createBrowserSession", () => {
-  test("keeps parsed mount and tab url fields string-strict", () => {
+  test("keeps parsed tab url fields string-strict", () => {
     const calls = [];
     const session = createBrowserSession(
       {
-        normalizeBrowserOptions: (options = {}) => options,
         runAgentBrowser: (commandArgs) => {
           calls.push(commandArgs);
-          if (commandArgs[0] === "tab") {
-            return JSON.stringify({
-              data: {
-                tabs: [
-                  { index: 1, url: 42 },
-                  { index: 2, url: "https://x.com" },
-                ],
-              },
-            });
-          }
           return JSON.stringify({
-            filesystems: [{ target: 42, source: ["/host"] }],
+            data: {
+              tabs: [
+                { index: 1, url: 42 },
+                { index: 2, url: "https://x.com" },
+              ],
+            },
           });
         },
       },
@@ -120,7 +114,6 @@ describe("createBrowserSession", () => {
     let currentUrl = "https://www.tiktok.com/@demo/video/123";
     const session = createBrowserSession(
       {
-        normalizeBrowserOptions: (options = {}) => options,
         runAgentBrowser: (commandArgs) => {
           calls.push(commandArgs);
           if (commandArgs[0] === "get" && commandArgs[1] === "url") {
@@ -158,7 +151,6 @@ describe("createBrowserSession", () => {
     let currentUrl = "about:blank";
     const session = createBrowserSession(
       {
-        normalizeBrowserOptions: (options = {}) => options,
         runAgentBrowser: (commandArgs) => {
           calls.push(commandArgs);
           if (commandArgs[0] === "get" && commandArgs[1] === "url") {
@@ -193,12 +185,14 @@ describe("createBrowserSession", () => {
     expect(calls).not.toContainEqual(["tab", "new", "https://www.tiktok.com/"]);
   });
 
-  test("tryWaitForFunction returns false for wait timeouts", () => {
+  test.each([
+    ["wait timeouts", "TimeoutError: waiting for function timed out"],
+    ["child process ETIMEDOUT", "spawnSync agent-browser ETIMEDOUT"],
+  ])("tryWaitForFunction returns false for %s", (_label, message) => {
     const session = createBrowserSession(
       {
-        normalizeBrowserOptions: (options = {}) => options,
         runAgentBrowser: () => {
-          throw new Error("TimeoutError: waiting for function timed out");
+          throw new Error(message);
         },
       },
       {},
@@ -207,44 +201,17 @@ describe("createBrowserSession", () => {
     expect(session.tryWaitForFunction("window.ready", 100)).toBe(false);
   });
 
-  test("tryWaitForFunction returns false for child process ETIMEDOUT", () => {
+  test.each([
+    ["unexpected browser failures", "CDP connection closed"],
+    [
+      "failures mentioning the --timeout flag",
+      "Command failed: agent-browser wait --fn window.ready --timeout 100\nCDP connection closed",
+    ],
+  ])("tryWaitForFunction rethrows %s", (_label, message) => {
     const session = createBrowserSession(
       {
-        normalizeBrowserOptions: (options = {}) => options,
         runAgentBrowser: () => {
-          throw new Error("spawnSync agent-browser ETIMEDOUT");
-        },
-      },
-      {},
-    );
-
-    expect(session.tryWaitForFunction("window.ready", 100)).toBe(false);
-  });
-
-  test("tryWaitForFunction rethrows unexpected browser failures", () => {
-    const session = createBrowserSession(
-      {
-        normalizeBrowserOptions: (options = {}) => options,
-        runAgentBrowser: () => {
-          throw new Error("CDP connection closed");
-        },
-      },
-      {},
-    );
-
-    expect(() => session.tryWaitForFunction("window.ready", 100)).toThrow(
-      "CDP connection closed",
-    );
-  });
-
-  test("tryWaitForFunction does not treat the timeout flag as a timeout error", () => {
-    const session = createBrowserSession(
-      {
-        normalizeBrowserOptions: (options = {}) => options,
-        runAgentBrowser: () => {
-          throw new Error(
-            "Command failed: agent-browser wait --fn window.ready --timeout 100\nCDP connection closed",
-          );
+          throw new Error(message);
         },
       },
       {},

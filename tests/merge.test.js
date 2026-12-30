@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { mergeDocuments } from "../lib/merge.ts";
 import { resolveSelectionList } from "../lib/selection.ts";
-import { getSyntheticItemId } from "../lib/item-shape.ts";
 
 describe("mergeDocuments", () => {
   test("deduplicates by stable id and increments capture metadata", () => {
@@ -276,24 +275,22 @@ describe("mergeDocuments", () => {
   });
 
   test("synthetic ids stay stable when a fallback item moves rows", () => {
-    const first = getSyntheticItemId(
-      {
-        source: "facebook",
-        author: { handle: "Alice" },
-        content: { text: "Same post body" },
-      },
-      "facebook",
-    );
-    const second = getSyntheticItemId(
-      {
-        source: "facebook",
-        author: { handle: "Alice" },
-        content: { text: "Same post body" },
-      },
-      "facebook",
-    );
+    const capture = (index, day) => ({
+      schema_version: 1,
+      source: "facebook",
+      captured_at: `2026-04-0${day}T00:00:00Z`,
+      items: [
+        {
+          index,
+          author: { handle: "Alice" },
+          content: { text: "Same post body" },
+        },
+      ],
+    });
+    const { document: merged } = mergeDocuments(capture(1, 1), capture(9, 2));
 
-    expect(first).toBe(second);
+    expect(merged.items).toHaveLength(1);
+    expect(merged.items[0].capture_count).toBe(2);
   });
 
   test("prefers canonical urls over synthetic ids when aligning fallback items", () => {

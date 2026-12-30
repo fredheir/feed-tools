@@ -1,17 +1,5 @@
-#!/usr/bin/env node
+import type { SourceManifest } from "../../lib/source-manifest.ts";
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
-import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
-import { jitterTimeout } from "../../lib/browser.ts";
-import type {
-  BrowserSession,
-  CaptureAdapter,
-  FeedBrowserConfig,
-  FeedDocument,
-} from "../../lib/types.ts";
 
 type LinkedInScoredCandidate = {
   source_item_id?: string | null;
@@ -33,6 +21,11 @@ function extractLinkedInSourceItemId(
   if (!url) return null;
   try {
     const parsed = new URL(url, "https://www.linkedin.com");
+    if (
+      !/^https?:$/.test(parsed.protocol) ||
+      !/(^|\.)linkedin\.com$/.test(parsed.hostname)
+    )
+      return null;
     const feedMatch = parsed.pathname.match(
       /\/feed\/update\/(urn:li:[^/]+)\/?/,
     );
@@ -47,10 +40,10 @@ function extractLinkedInSourceItemId(
   }
 }
 
-function scoreLinkedInItemQuality(item: LinkedInScoredCandidate): number {
+function isLinkedInItemWorthKeeping(item: LinkedInScoredCandidate): boolean {
+  if (item.source_item_id) return true;
   const text = String(item?.content?.text || "").trim();
   const author = String(item?.author?.handle || "").trim();
-  const permalink = String(item?.source_item_id || "").trim();
   const stats = item?.stats || {};
   const engagementSignals = [
     stats.reply,
@@ -60,7 +53,6 @@ function scoreLinkedInItemQuality(item: LinkedInScoredCandidate): number {
   ].filter(Boolean).length;
   let score = 0;
 
-  if (permalink) score += 4;
   if (author) score += 2;
   if (text.length >= 40) score += 3;
   else if (text.length >= 15) score += 1;
@@ -71,17 +63,9 @@ function scoreLinkedInItemQuality(item: LinkedInScoredCandidate): number {
   if (/^Feed post\b/i.test(text)) score -= 2;
   if (/loves this/i.test(text)) score -= 2;
   if (/and \d+ other connections follow/i.test(text)) score -= 1;
-  if (text.length < 15 && !permalink) score -= 2;
+  if (text.length < 15) score -= 2;
 
-  return score;
-}
-
-function isLinkedInItemWorthKeeping(
-  item: LinkedInScoredCandidate | null | undefined,
-): boolean {
-  if (!item) return false;
-  if (item.source_item_id) return true;
-  return scoreLinkedInItemQuality(item) >= 3;
+  return score >= 3;
 }
 
 function buildExtractionScript(limit: number): string {
@@ -473,116 +457,9 @@ function buildExtractionScript(limit: number): string {
   );
 }
 
-function prepareLinkedInFeed(browser: BrowserSession): void {
-  const shortWait = jitterTimeout(900, 300);
-  const mediumWait = jitterTimeout(1600, 500);
-  browser.ensureTab(
-    "https://www.linkedin.com/feed",
-    "https://www.linkedin.com/feed/",
-  );
-  browser.reloadCurrentTab();
-  browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
-  browser.tryWaitForFunction(
-    `(() => {
-      const hasMain = Boolean(document.querySelector("main"));
-      const text = document.body?.innerText || "";
-      return hasMain || text.includes("Start a post") || text.includes("Feed");
-    })()`,
-    mediumWait,
-  );
-  assertFeedPageAccessible({ sourceName: "linkedin", browser });
-  browser.evalText(`(() => {
-    const main = document.querySelector("main");
-    if (main) {
-      main.scrollTo({ top: 0, behavior: "instant" });
-    } else {
-      window.scrollTo({ top: 0, behavior: "instant" });
-    }
-    return JSON.stringify({ ok: true });
-  })()`);
-  browser.tryWaitForFunction(
-    `(() => {
-      const actions = document.querySelectorAll('main a[href], main button').length;
-      const text = document.body?.innerText || "";
-      return actions > 0 || text.includes("Start a post") || text.includes("Comment");
-    })()`,
-    jitterTimeout(900, 300),
-  );
-}
-
-async function captureDocument({
-  limit = 12,
-  browserOptions = {},
-}: {
-  limit?: number;
-  browserOptions?: FeedBrowserConfig;
-}): Promise<FeedDocument> {
-  return captureBrowserFeed({
-    sourceName: "linkedin",
-    limit,
-    browserOptions,
-    prepareFeed: prepareLinkedInFeed,
-    captureBatch({ browser, limit, collectedItems, collectItems }) {
-      const mergeBatch = (document: FeedDocument): void => {
-        collectItems(document.items, {
-          shouldInclude: isLinkedInItemWorthKeeping,
-        });
-      };
-
-      mergeBatch(browser.evalJson(buildExtractionScript(limit)));
-
-      const scrollPasses = Math.max(4, Math.min(14, limit + 2));
-      let stagnantPasses = 0;
-      for (
-        let index = 0;
-        index < scrollPasses &&
-        collectedItems.length < limit &&
-        stagnantPasses < 3;
-        index += 1
-      ) {
-        const beforeCount = collectedItems.length;
-        const beforeMetrics = browser.evalJson<{
-          scrollHeight: number;
-        }>(`(() => JSON.stringify({
-          scrollHeight: document.querySelector("main")?.scrollHeight || document.scrollingElement?.scrollHeight || 0
-        }))()`);
-        browser.evalText(`(() => {
-          const main = document.querySelector("main");
-          if (main) {
-            main.scrollBy({ top: Math.round(main.clientHeight * 0.75), behavior: "instant" });
-            return JSON.stringify({ ok: true, target: "main", y: main.scrollTop });
-          }
-          window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "instant" });
-          return JSON.stringify({ ok: true, target: "window", y: window.scrollY });
-        })()`);
-        try {
-          browser.waitForFunction(
-            `(document.querySelector("main")?.scrollHeight || document.scrollingElement?.scrollHeight || 0) > ${beforeMetrics.scrollHeight}`,
-            2500,
-          );
-        } catch (err) {
-          void err;
-        }
-        mergeBatch(browser.evalJson(buildExtractionScript(limit)));
-        stagnantPasses =
-          collectedItems.length > beforeCount ? 0 : stagnantPasses + 1;
-      }
-    },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({ sourceName: "linkedin", browser, document });
-    },
-  });
-}
-
-const source = {
+export const source = {
   name: "linkedin",
-  captureDocument,
-} satisfies CaptureAdapter;
-
-export {
   buildExtractionScript,
-  source,
-  extractLinkedInSourceItemId,
-  isLinkedInItemWorthKeeping,
-  scoreLinkedInItemQuality,
-};
+  shouldInclude: isLinkedInItemWorthKeeping,
+} satisfies SourceManifest;
+export { extractLinkedInSourceItemId, isLinkedInItemWorthKeeping };

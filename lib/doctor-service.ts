@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { getBrowserStatus } from "./browser-status.ts";
-import { listCicSources } from "./cic/source-config.ts";
+import { SOURCE_NAMES } from "./source-metadata.ts";
 import {
   defaultConfigPath,
   findConfigTemplatePath,
@@ -356,7 +356,7 @@ function checkCic(): CheckResult {
   return {
     name: "cic",
     ok: true,
-    detail: `CLI path available for sources: ${listCicSources().join(", ")}`,
+    detail: `CLI path available for sources: ${SOURCE_NAMES.join(", ")}`,
     recommendation:
       "Use feed-capture-cic only when the Chrome connector/MCP tools are available in the host app; this CLI cannot verify the connector by itself.",
   };

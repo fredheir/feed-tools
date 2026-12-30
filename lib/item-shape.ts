@@ -1,5 +1,5 @@
+import { isRecord } from "./coerce.ts";
 import * as crypto from "node:crypto";
-
 import type {
   FeedCard,
   FeedDocument,
@@ -24,18 +24,12 @@ function valueOrNull<T>(value: T | null | undefined | ""): T | null {
   return value == null || value === "" ? null : value;
 }
 
-export function isPlainObject(
-  value: unknown,
-): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
 function normalizeArray<T>(value: T[] | null | undefined): T[] {
   return Array.isArray(value) ? value : [];
 }
 
 function normalizeObject<T extends object>(value: unknown): Partial<T> {
-  return isPlainObject(value) ? (value as Partial<T>) : {};
+  return isRecord(value) ? (value as Partial<T>) : {};
 }
 
 function isFallbackItemId(value: string | null | undefined): boolean {
@@ -74,178 +68,169 @@ export function sanitizeItemId(
   return String(normalized);
 }
 
-function canonicalizeGenericUrl(
-  value: string | null | undefined,
-  base?: string,
-): string | null {
-  if (!value) return null;
-  try {
-    const parsed = new URL(value, base);
-    parsed.hash = "";
-    for (const key of [...parsed.searchParams.keys()]) {
-      if (
-        key.startsWith("utm_") ||
-        key === "fbclid" ||
-        key === "ref" ||
-        key === "refsrc" ||
-        key === "trackingId" ||
-        key === "trk" ||
-        key === "trkEmail" ||
-        key === "midToken"
-      ) {
-        parsed.searchParams.delete(key);
-      }
-    }
-    if (!parsed.searchParams.toString()) parsed.search = "";
-    return parsed.toString();
-  } catch {
-    return valueOrNull(value);
+export function stripTracking(parsed: URL): void {
+  parsed.hash = "";
+  for (const key of [...parsed.searchParams.keys()]) {
+    if (
+      key.startsWith("utm_") ||
+      [
+        "fbclid",
+        "ref",
+        "refsrc",
+        "trackingId",
+        "trk",
+        "trkEmail",
+        "midToken",
+      ].includes(key)
+    )
+      parsed.searchParams.delete(key);
   }
+  if (!parsed.searchParams.size) parsed.search = "";
 }
 
-function canonicalizeFacebookUrl(
-  value: string | null | undefined,
-): string | null {
-  const normalized = canonicalizeGenericUrl(value, "https://www.facebook.com");
-  if (!normalized) return null;
-  try {
-    const parsed = new URL(normalized);
-
-    if (parsed.hostname === "l.facebook.com") {
-      const redirected = parsed.searchParams.get("u");
-      return redirected ? canonicalizeFacebookUrl(redirected) : null;
+// Both the snapshot extractor and the code sent to Chrome use this function.
+export function parseFacebookLink(value: string | null | undefined) {
+  if (!value?.trim()) return null;
+  let current = value;
+  for (let depth = 0; depth < 4; depth++) {
+    const base = depth ? undefined : "https://www.facebook.com";
+    if (!URL.canParse(current, base)) return null;
+    const parsed = new URL(current, base);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:")
+      return null;
+    stripTracking(parsed);
+    const host = parsed.hostname;
+    if (host !== "facebook.com" && !host.endsWith(".facebook.com"))
+      return { href: parsed.href, kind: "link", sourceItemId: null } as const;
+    const path = parsed.pathname.replace(/\/+$/, "");
+    const lower = path.toLowerCase();
+    const params = parsed.searchParams;
+    const redirect = host === "l.facebook.com" || host === "lm.facebook.com";
+    if (redirect || lower === "/plugins/post.php") {
+      const target = params.get(redirect ? "u" : "href");
+      if (!target) return null;
+      current = target;
+      continue;
     }
-
-    if (parsed.pathname === "/plugins/post.php") {
-      const href = parsed.searchParams.get("href");
-      return href ? canonicalizeFacebookUrl(href) : null;
-    }
-
-    parsed.hostname = "www.facebook.com";
-    parsed.hash = "";
-
-    if (parsed.pathname === "/permalink.php") {
-      const storyId = parsed.searchParams.get("story_fbid");
-      const accountId = parsed.searchParams.get("id");
-      parsed.search = "";
-      if (storyId) parsed.searchParams.set("story_fbid", storyId);
-      if (accountId) parsed.searchParams.set("id", accountId);
-      return parsed.toString();
-    }
-
-    if (parsed.pathname === "/photo") {
-      const photoId = parsed.searchParams.get("fbid");
-      parsed.search = "";
-      if (photoId) parsed.searchParams.set("fbid", photoId);
-      return parsed.toString();
-    }
-
-    for (const key of [...parsed.searchParams.keys()]) {
+    parsed.protocol = "https:";
+    parsed.host = "www.facebook.com";
+    parsed.pathname = path;
+    for (const key of [...params.keys()]) {
       if (
         key.startsWith("__") ||
-        key === "comment_id" ||
-        key === "reply_comment_id" ||
-        key === "notif_id"
-      ) {
-        parsed.searchParams.delete(key);
+        ["comment_id", "reply_comment_id", "notif_id"].includes(key)
+      )
+        params.delete(key);
+    }
+    let sourceItemId: string | null = null;
+    const queryPost =
+      lower === "/photo"
+        ? (["photo", "fbid"] as const)
+        : lower === "/watch"
+          ? (["watch", "v"] as const)
+          : lower === "/permalink.php"
+            ? (["permalink", "story_fbid"] as const)
+            : null;
+    if (queryPost) {
+      parsed.pathname = lower;
+      const [kind, key] = queryPost;
+      const id = params.get(key);
+      if (id) {
+        const author = kind === "permalink" ? params.get("id") : null;
+        parsed.search = "";
+        params.set(key, id);
+        if (author) params.set("id", author);
+        sourceItemId = `${kind}:${id}`;
       }
+    } else {
+      const group = path.match(
+        /^\/groups\/[^/]+\/(?:posts|permalink)\/([^/]+)/i,
+      );
+      const reel = path.match(/^\/reel\/(\d+)(?:\/|$)/i);
+      const video = path.match(/\/videos\/(\d+)(?:\/|$)/i);
+      const post = path.match(/^\/[^/]+\/posts\/([^/]+)/i);
+      if (group) sourceItemId = `groups:${group[1]}`;
+      else if (reel) sourceItemId = `reel:${reel[1]}`;
+      else if (video) sourceItemId = `video:${video[1]}`;
+      else if (post) sourceItemId = `posts:${post[1]}`;
     }
-    if (!parsed.searchParams.toString()) parsed.search = "";
-
-    parsed.pathname = parsed.pathname.replace(/\/+$/, "");
-    return parsed.toString();
-  } catch {
-    return normalized;
+    return { href: parsed.href, kind: "entity", sourceItemId } as const;
   }
+  return null;
 }
 
-function canonicalizeSocialUrl(
-  value: string | null | undefined,
-  hostname: string,
-  { alwaysClearSearch = false } = {},
-): string | null {
-  const normalized = canonicalizeGenericUrl(value, `https://${hostname}`);
-  if (!normalized) return null;
-  try {
-    const parsed = new URL(normalized);
-    parsed.hostname = hostname;
-    parsed.hash = "";
-    parsed.pathname = parsed.pathname.replace(/\/+$/, "");
-    if (alwaysClearSearch || !parsed.searchParams.toString()) {
-      parsed.search = "";
-    }
-    return parsed.toString();
-  } catch {
-    return normalized;
-  }
+export function instagramPostId(url: string | null | undefined): string | null {
+  if (!url || !URL.canParse(url, "https://www.instagram.com")) return null;
+  const parsed = new URL(url, "https://www.instagram.com");
+  if (
+    !/^https?:$/.test(parsed.protocol) ||
+    !/(^|\.)instagram\.com$/.test(parsed.hostname)
+  )
+    return null;
+  const match = parsed.pathname.match(/^\/(p|reel|tv)\/([^/]+)\/?$/);
+  return match ? `${match[1]}:${match[2]}` : null;
 }
 
-function canonicalizeYouTubeUrl(
-  value: string | null | undefined,
-): string | null {
-  const normalized = canonicalizeGenericUrl(value, "https://www.youtube.com");
-  if (!normalized) return null;
-  try {
-    const parsed = new URL(normalized);
-    const isShortHost = parsed.hostname === "youtu.be";
-    if (isShortHost) {
-      const videoId = parsed.pathname.replace(/^\/+/, "").split("/")[0];
-      parsed.hostname = "www.youtube.com";
-      parsed.pathname = "/watch";
-      parsed.search = "";
-      if (videoId) parsed.searchParams.set("v", videoId);
-      parsed.hash = "";
-      return parsed.toString();
-    }
-    parsed.hash = "";
+const socialHosts: Record<string, string> = {
+  instagram: "www.instagram.com",
+  linkedin: "www.linkedin.com",
+  x: "x.com",
+  youtube: "www.youtube.com",
+};
 
-    if (/^\/watch\/?$/.test(parsed.pathname)) {
-      const videoId = parsed.searchParams.get("v");
-      const playlistId = parsed.searchParams.get("list");
-      parsed.pathname = "/watch";
-      parsed.search = "";
-      if (videoId) parsed.searchParams.set("v", videoId);
-      if (!videoId && playlistId) parsed.searchParams.set("list", playlistId);
-      return parsed.toString();
-    }
+function parseItemLink(source: string, value: string | null | undefined) {
+  if (!value) return null;
+  if (source === "facebook") return parseFacebookLink(value);
+  const host = Object.hasOwn(socialHosts, source) ? socialHosts[source] : null;
+  const base = host ? `https://${host}` : undefined;
+  if (!URL.canParse(value, base)) return null;
+  const parsed = new URL(value, base);
+  if (!/^https?:$/.test(parsed.protocol)) return null;
+  stripTracking(parsed);
+  if (!host) return { href: parsed.href };
+  const domain = host.replace(/^www\./, "");
+  const shortVideo = source === "youtube" && parsed.hostname === "youtu.be";
+  const twitter = source === "x" && /(^|\.)twitter\.com$/.test(parsed.hostname);
+  if (
+    !shortVideo &&
+    !twitter &&
+    parsed.hostname !== domain &&
+    !parsed.hostname.endsWith(`.${domain}`)
+  )
+    return { href: parsed.href };
 
-    const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)/);
-    if (shortsMatch) {
-      parsed.pathname = `/shorts/${shortsMatch[1]}`;
-      parsed.search = "";
-      return parsed.toString();
-    }
-
-    return parsed.toString();
-  } catch {
-    return normalized;
-  }
-}
-
-export function canonicalizeItemUrl(
-  source: string,
-  value: string | null | undefined,
-): string | null {
-  const normalized = valueOrNull(value);
-  if (!normalized) return null;
-  if (source === "facebook") return canonicalizeFacebookUrl(normalized);
+  parsed.hostname = host;
+  parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+  if (source === "x") parsed.search = "";
   if (source === "instagram")
-    return canonicalizeSocialUrl(normalized, "www.instagram.com");
-  if (source === "linkedin")
-    return canonicalizeSocialUrl(normalized, "www.linkedin.com");
-  if (source === "youtube") return canonicalizeYouTubeUrl(normalized);
-  if (source === "x")
-    return canonicalizeSocialUrl(normalized, "x.com", {
-      alwaysClearSearch: true,
-    });
-  return canonicalizeGenericUrl(normalized);
+    return { href: parsed.href, sourceItemId: instagramPostId(parsed.href) };
+  if (source === "youtube") {
+    const short = parsed.pathname.match(/^\/shorts\/([^/]+)/)?.[1];
+    if (short && !shortVideo) {
+      parsed.pathname = `/shorts/${short}`;
+      parsed.search = "";
+      return { href: parsed.href, sourceItemId: short };
+    }
+    if (shortVideo || parsed.pathname === "/watch") {
+      const video = shortVideo
+        ? parsed.pathname.split("/")[1]
+        : parsed.searchParams.get("v");
+      const list = parsed.searchParams.get("list");
+      parsed.pathname = "/watch";
+      parsed.search = "";
+      if (video) parsed.searchParams.set("v", video);
+      else if (list) parsed.searchParams.set("list", list);
+      return { href: parsed.href, sourceItemId: video || null };
+    }
+  }
+  return { href: parsed.href };
 }
 
 export function assertFeedDocument(
   document: unknown,
   context = "operation",
 ): asserts document is FeedDocument {
-  if (!isPlainObject(document) || !Array.isArray(document.items)) {
+  if (!isRecord(document) || !Array.isArray(document.items)) {
     throw new Error(
       `Expected standardized feed document with .items array in ${context}`,
     );
@@ -256,21 +241,27 @@ function isGenericIdentityUrl(
   source: string,
   value: string | null | undefined,
 ): boolean {
-  if (!value) return false;
-  try {
-    const parsed = new URL(value);
-    if (source === "linkedin") {
-      return isGenericLinkedInPostsPath(parsed.pathname);
-    }
-    return false;
-  } catch {
-    return false;
-  }
+  if (source !== "linkedin" || !value) return false;
+  const parsed = new URL(value);
+  return (
+    parsed.hostname === "www.linkedin.com" &&
+    isGenericLinkedInPostsPath(parsed.pathname)
+  );
 }
 
-function buildSyntheticFingerprint(
+function itemIdentity(item: LooseFeedItem, source: string) {
+  const link = parseItemLink(source, item.url);
+  return {
+    url: link?.href ?? null,
+    sourceItemId:
+      link?.sourceItemId ?? sanitizeSourceItemId(source, item.source_item_id),
+  };
+}
+
+function getSyntheticItemId(
   item: LooseFeedItem,
   source: string,
+  url: string | null,
 ): string {
   const authorHandle = valueOrNull(item?.author?.handle) || "";
   const contentText =
@@ -283,17 +274,14 @@ function buildSyntheticFingerprint(
     valueOrNull(item?.media?.[0]?.src) ||
     valueOrNull(item?.media?.[0]?.href) ||
     "";
-  const url = canonicalizeItemUrl(source, item?.url) || "";
-  return [source, authorHandle, contentText, firstLink, firstMedia, url].join(
-    "\n",
-  );
-}
-
-export function getSyntheticItemId(
-  item: LooseFeedItem,
-  source: string,
-): string {
-  const fingerprint = buildSyntheticFingerprint(item, source);
+  const fingerprint = [
+    source,
+    authorHandle,
+    contentText,
+    firstLink,
+    firstMedia,
+    url,
+  ].join("\n");
   const hash = crypto
     .createHash("sha1")
     .update(fingerprint)
@@ -308,14 +296,12 @@ export function getPreferredItemKey(
 ): string {
   const source = item?.source || fallback.source || "unknown";
   const itemId = sanitizeItemId(source, item?.id);
-  const sourceItemId = sanitizeSourceItemId(source, item?.source_item_id);
-  const url = canonicalizeItemUrl(source, item?.url);
-
   if (itemId && !isFallbackItemId(itemId)) return itemId;
+  const { url, sourceItemId } = itemIdentity(item, source);
   if (sourceItemId) return `${source}:${sourceItemId}`;
   if (url && !isGenericIdentityUrl(source, url)) return url;
   if (itemId) return itemId;
-  return getSyntheticItemId(item, source);
+  return getSyntheticItemId(item, source, url);
 }
 
 export function normalizeItemShape(
@@ -323,22 +309,18 @@ export function normalizeItemShape(
   fallback: { source?: string | null; index?: number | null } = {},
 ): FeedItem {
   const source = item?.source || fallback.source || "unknown";
-  const sourceItemId = sanitizeSourceItemId(
-    source,
-    item?.source_item_id ?? null,
-  );
+  const { url, sourceItemId } = itemIdentity(item, source);
   const author = normalizeObject<FeedItem["author"]>(item?.author);
   const content = normalizeObject<FeedItem["content"]>(item?.content);
   const thread = normalizeObject<FeedThread>(item?.thread);
   const itemId = sanitizeItemId(source, item?.id);
-  const url = canonicalizeItemUrl(source, item?.url);
 
   return {
     id:
       itemId ||
       (sourceItemId
         ? `${source}:${sourceItemId}`
-        : getSyntheticItemId(item, source)),
+        : getSyntheticItemId(item, source, url)),
     source,
     source_item_id: sourceItemId,
     index: item?.index ?? fallback.index ?? null,
