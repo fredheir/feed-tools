@@ -637,7 +637,9 @@ exec '${process.execPath}' -e '
         const openTargets = fs.readdirSync("/proc/self/fd").flatMap((fd) => {
           try {
             return [fs.readlinkSync(path.join("/proc/self/fd", fd))];
-          } catch {
+          } catch (error) {
+            // The descriptor readdirSync used is already closed.
+            if (error.code !== "ENOENT") throw error;
             return [];
           }
         });
