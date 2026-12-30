@@ -1,9 +1,5 @@
-import { runSourceCapture } from "../lib/source-capture.ts";
-import type {
-  FeedBrowserConfig,
-  FeedDocument,
-  FeedSourceName,
-} from "../lib/types.ts";
+import { runSourceCapture, type CaptureResult } from "../lib/source-capture.ts";
+import type { FeedBrowserConfig, FeedSourceName } from "../lib/types.ts";
 import { getSourceManifest } from "./manifest.ts";
 
 type CaptureOptions = {
@@ -15,10 +11,10 @@ type CaptureOptions = {
 
 export function getCaptureHandler(
   sourceName: FeedSourceName,
-): ((options: CaptureOptions) => Promise<FeedDocument>) | null {
+): ((options: CaptureOptions) => Promise<CaptureResult>) | null {
   const manifest = getSourceManifest(sourceName);
   if (!manifest) return null;
-  return function capture(options: CaptureOptions): Promise<FeedDocument> {
+  return function capture(options: CaptureOptions): Promise<CaptureResult> {
     return runSourceCapture(manifest.capture, options);
   };
 }

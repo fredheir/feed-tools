@@ -3,6 +3,7 @@ import type { FeedDocument } from "../types.ts";
 import {
   normalizeDocument,
   persistCapturedDocument,
+  type CaptureResult,
 } from "../source-capture.ts";
 import { collectUniqueItems } from "../feed-item-collection.ts";
 
@@ -19,7 +20,7 @@ export async function ingestDocument(
     saveDir: string;
     preNormalize?: (raw: unknown) => FeedDocument;
   },
-): Promise<FeedDocument> {
+): Promise<CaptureResult> {
   const normalized = preNormalize
     ? preNormalize(rawDocument)
     : normalizeDocument(rawDocument, sourceName);

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
+import { isUnclassified } from "./allocation.ts";
 import { downloadDocumentAssets } from "./assets.ts";
 import { closeBrowserSession, normalizeBrowserOptions } from "./browser.ts";
 import { DEFAULT_SAVE_DIR } from "./config.ts";
@@ -22,6 +23,11 @@ import type {
   FeedDocument,
   FeedItem,
 } from "./types.ts";
+
+export interface CaptureResult {
+  document: FeedDocument;
+  needsClassification: boolean;
+}
 
 interface PersistOptions {
   sourceName: string;
@@ -160,7 +166,7 @@ function assertNonEmptyCapture(
 async function persistCapturedDocument(
   document: FeedDocument,
   { sourceName, assetsDir, saveDir }: PersistOptions,
-): Promise<FeedDocument> {
+): Promise<CaptureResult> {
   assertStandardizedDocument(document, sourceName);
   let normalized = document;
   if (assetsDir) {
@@ -179,7 +185,8 @@ async function persistCapturedDocument(
     fsPromises.writeFile(paths.latestPath, serialized),
   ]);
 
-  let existingCurrent = loadCurrentDocumentFromDb(saveDir, sourceName);
+  const stored = loadCurrentDocumentFromDb(saveDir, sourceName);
+  let existingCurrent = stored;
   if (!existingCurrent) {
     try {
       existingCurrent = normalizeDocument(
@@ -190,18 +197,28 @@ async function persistCapturedDocument(
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  const merged = mergeDocuments(existingCurrent, normalized);
+  const {
+    document: merged,
+    addedIds,
+    capturedKeys,
+  } = mergeDocuments(existingCurrent, normalized);
   await fsPromises.writeFile(
     paths.currentPath,
     JSON.stringify(merged, null, 2),
   );
-  persistSourceDocument(saveDir, {
+  const allocation = persistSourceDocument(saveDir, {
     sourceName,
     document: merged,
+    // Bootstrap any retained rows from current.json when SQLite has no snapshot yet.
+    capturedKeys,
+    importHistory: !stored,
     snapshotPath: paths.snapshotPath,
     latestPath: paths.latestPath,
   });
-  return merged;
+  return {
+    document: merged,
+    needsClassification: addedIds.some((id) => isUnclassified(allocation, id)),
+  };
 }
 
 async function runSourceCapture(
@@ -212,7 +229,7 @@ async function runSourceCapture(
     saveDir?: string;
     browserOptions?: FeedBrowserConfig;
   } = {},
-): Promise<FeedDocument> {
+): Promise<CaptureResult> {
   const {
     limit = 12,
     assetsDir = "",

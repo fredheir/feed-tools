@@ -216,46 +216,34 @@ function normalizeRetainedItem(
 export function mergeDocuments(
   oldDocument: FeedDocument | null | undefined,
   newDocument: FeedDocument,
-): FeedDocument {
-  if (!oldDocument || !Array.isArray(oldDocument.items)) {
-    return {
-      ...newDocument,
-      items: newDocument.items.map((item) =>
-        normalizeNewItem(item, newDocument.source, newDocument.captured_at),
-      ),
-    };
-  }
-  if (!newDocument || !Array.isArray(newDocument.items)) return oldDocument;
-
-  const capturedAt = newDocument.captured_at;
-  const oldByKey = new Map(
-    oldDocument.items.map((item) => [stableItemKey(item), item]),
-  );
-  const mergedItems: MergeableFeedItem[] = [];
-  const seen = new Set();
+): { document: FeedDocument; addedIds: string[]; capturedKeys: Set<string> } {
+  const previous = oldDocument?.items ?? [];
+  const oldByKey = new Map(previous.map((item) => [stableItemKey(item), item]));
+  const items: FeedItem[] = [];
+  const addedIds: string[] = [];
+  const capturedKeys = new Set<string>();
 
   for (const item of newDocument.items) {
     const key = stableItemKey(item);
     const oldItem = oldByKey.get(key);
     const merged = oldItem
-      ? mergeItem(oldItem, item, capturedAt)
-      : normalizeNewItem(item, newDocument.source, capturedAt);
-    mergedItems.push(merged);
-    seen.add(key);
+      ? mergeItem(oldItem, item, newDocument.captured_at)
+      : normalizeNewItem(item, newDocument.source, newDocument.captured_at);
+    if (!oldItem && merged.id) addedIds.push(merged.id);
+    items.push(merged);
+    capturedKeys.add(key);
   }
 
-  for (const item of oldDocument.items) {
-    const key = stableItemKey(item);
-    if (seen.has(key)) continue;
-    mergedItems.push(
-      normalizeRetainedItem(item, oldDocument.source, oldDocument.captured_at),
+  for (const item of previous) {
+    if (capturedKeys.has(stableItemKey(item))) continue;
+    items.push(
+      normalizeRetainedItem(
+        item,
+        oldDocument?.source,
+        oldDocument?.captured_at ?? null,
+      ),
     );
   }
 
-  return {
-    schema_version: newDocument.schema_version,
-    source: newDocument.source,
-    captured_at: newDocument.captured_at,
-    items: mergedItems,
-  };
+  return { document: { ...newDocument, items }, addedIds, capturedKeys };
 }
