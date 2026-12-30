@@ -308,4 +308,67 @@ describe("generated browser extraction scripts", () => {
       },
     ]);
   });
+
+  test("X splits multi-line external link cards and keeps full multi-paragraph quotes", () => {
+    const externalLink = {
+      href: "https://t.co/abc123",
+      innerText: "nytimes.com\nHeadline\nSummary",
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    const quotedLink = {
+      href: "https://x.com/other/status/123",
+      innerText: [
+        "First paragraph of the quoted post.",
+        "Second paragraph of the quoted post.",
+        "Third paragraph of the quoted post.",
+        "Fourth paragraph of the quoted post.",
+      ].join("\n"),
+      querySelector: () => null,
+      querySelectorAll: () => [{ textContent: "@other" }],
+    };
+    const article = {
+      querySelector: (selector: string) =>
+        selector === "time"
+          ? { closest: () => ({ href: "https://x.com/author/status/92" }) }
+          : null,
+      querySelectorAll: (selector: string) => {
+        if (selector === 'a[href^="/"]') return [{ textContent: "@author" }];
+        if (selector === "a[href]") return [externalLink, quotedLink];
+        return [];
+      },
+      innerText: "Post with external card and long quote",
+    };
+
+    const result = JSON.parse(
+      vm.runInNewContext(getExtractionScript("x", 2), {
+        document: { querySelectorAll: () => [article] },
+        URL,
+      }),
+    );
+
+    expect(result.items[0]?.cards).toEqual([
+      {
+        kind: "external_card",
+        href: "https://t.co/abc123",
+        domain: "nytimes.com",
+        title: "Headline",
+        description: "Summary",
+        text: "nytimes.com Headline Summary",
+        image_url: null,
+      },
+      {
+        kind: "quoted_post",
+        href: "https://x.com/other/status/123",
+        handle: "@other",
+        text: [
+          "First paragraph of the quoted post.",
+          "Second paragraph of the quoted post.",
+          "Third paragraph of the quoted post.",
+          "Fourth paragraph of the quoted post.",
+        ].join(" "),
+        image_url: null,
+      },
+    ]);
+  });
 });

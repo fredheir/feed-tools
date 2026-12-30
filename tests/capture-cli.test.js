@@ -5,7 +5,7 @@ import {
   withConfigEnv,
   writeTestConfig,
 } from "./helpers/cli-config.mts";
-import { loadConfig, parseConfigPayload } from "../lib/config.ts";
+import { parseConfigPayload } from "../lib/config.ts";
 import { parseCaptureCliArgs } from "../lib/capture-cli.ts";
 
 describe("feed-capture", () => {
@@ -69,51 +69,78 @@ describe("feed-capture", () => {
     );
 
     expect(
-      parseCaptureCliArgs(["node", "feed-capture", "x"], config).limit,
+      parseCaptureCliArgs(["node", "feed-capture", "x"], config)[0]?.limit,
     ).toBe(12);
   });
 
-  test("keeps per-source save dirs unless save dir is explicit", () => {
-    const configPath = writeTestConfig(repoRoot, {
-      user_preferences: {
-        sources: [
-          {
-            name: "x",
-            enabled: true,
-            default: true,
-            capture: {
-              save_dir: "./var/x-archive",
-              default_limit: 12,
-              browser: {},
+  test("resolves per-source capture settings and applies explicit overrides to all sources", () => {
+    const config = parseConfigPayload(
+      JSON.stringify({
+        user_preferences: {
+          sources: [
+            {
+              name: "x",
+              enabled: true,
+              default: true,
+              capture: {
+                default_limit: 30,
+                assets_dir: "./var/x-assets",
+                save_dir: "./var/x-archive",
+                browser: { cdp: "9222" },
+              },
             },
-          },
-          {
-            name: "bluesky",
-            enabled: true,
-            capture: {
-              save_dir: "./var/bluesky-archive",
-              default_limit: 12,
-              browser: {},
+            {
+              name: "bluesky",
+              enabled: true,
+              capture: {
+                default_limit: 5,
+                assets_dir: "./var/bluesky-assets",
+                save_dir: "./var/bluesky-archive",
+                browser: { cdp: "9223" },
+              },
             },
-          },
-        ],
-      },
-    });
-    const previousConfigPath = process.env.FEED_TOOLS_CONFIG;
-    process.env.FEED_TOOLS_CONFIG = configPath;
-    try {
-      const parsed = parseCaptureCliArgs(
-        ["node", "feed-capture", "x", "bluesky"],
-        loadConfig(),
-      );
+          ],
+        },
+      }),
+      "/tmp/config.json",
+    );
 
-      expect(parsed.saveDir).toBeUndefined();
-    } finally {
-      if (previousConfigPath === undefined) {
-        delete process.env.FEED_TOOLS_CONFIG;
-      } else {
-        process.env.FEED_TOOLS_CONFIG = previousConfigPath;
-      }
-    }
+    const parsed = parseCaptureCliArgs(
+      ["node", "feed-capture", "x", "bluesky"],
+      config,
+    );
+    expect(parsed).toEqual([
+      {
+        sourceName: "x",
+        limit: 30,
+        assetsDir: "/tmp/var/x-assets",
+        saveDir: "/tmp/var/x-archive",
+        browserOptions: expect.objectContaining({ cdp: "9222" }),
+      },
+      {
+        sourceName: "bluesky",
+        limit: 5,
+        assetsDir: "/tmp/var/bluesky-assets",
+        saveDir: "/tmp/var/bluesky-archive",
+        browserOptions: expect.objectContaining({ cdp: "9223" }),
+      },
+    ]);
+
+    const overridden = parseCaptureCliArgs(
+      [
+        "node",
+        "feed-capture",
+        "x",
+        "bluesky",
+        "7",
+        "--assets-dir",
+        "/tmp/shared-assets",
+      ],
+      config,
+    );
+    expect(overridden).toMatchObject([
+      { sourceName: "x", limit: 7, assetsDir: "/tmp/shared-assets" },
+      { sourceName: "bluesky", limit: 7, assetsDir: "/tmp/shared-assets" },
+    ]);
   });
 });

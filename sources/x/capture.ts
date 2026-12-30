@@ -220,7 +220,7 @@ function buildExtractionScript(limit: number): string {
         const href = link.href || null;
         if (!href || href === articleUrl || seen.has(href)) continue;
         const text = textOf(link);
-        const lines = text.split(/\\n+/).map((line) => line.replace(/\\s+/g, " ").trim()).filter(Boolean);
+        const lines = linesOf(link);
         const img = link.querySelector("img[src]")?.src || null;
         const handle = Array.from(link.querySelectorAll('a[href^="/"], span'))
           .map((el) => textOf(el))
@@ -237,7 +237,7 @@ function buildExtractionScript(limit: number): string {
             kind: "quoted_post",
             href,
             handle,
-            text: lines.slice(-3).join(" ").trim() || text,
+            text,
             image_url: img,
           });
           seen.add(href);
