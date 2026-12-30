@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  MARKOLO_SHARED_STANDARDS_REF: e87f534e0dc2a53bf19e98af56616e3e80832761
+  MARKOLO_SHARED_STANDARDS_REF: 90b25c63413bbf952e94a0efa1f3d215b39f0e09
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
