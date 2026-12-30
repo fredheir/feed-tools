@@ -10,11 +10,10 @@ while IFS= read -r -d '' worktree_path; do
 done < <(scripts/dev/worktree-paths)
 
 if ((${#worktree_paths[@]} > 0)); then
-  # test-fast runs every Vitest file below.
+  # Pre-push runs every Vitest file, including any changed tests.
   FEED_ALL_TESTS_PENDING=1 scripts/dev/check-paths "${worktree_paths[@]}"
 else
   echo "No changed paths; skipped path checks."
 fi
 
 just typecheck
-just test-fast

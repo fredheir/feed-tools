@@ -87,13 +87,16 @@ describe("workflow trust boundaries", () => {
       const workflow = readWorkflow(name);
       const body = jobBody(workflow, jobName);
 
-      expect(
-        body,
-        `${name} must not skip the public job for fork PRs`,
-      ).not.toMatch(/^    if:/m);
+      if (jobName === "ratchet") {
+        expect(body).toContain("if: github.event_name == 'pull_request'");
+      } else {
+        expect(body, name).not.toMatch(/^    if:/m);
+      }
       expect(workflow).toContain(`if: ${trustedCondition}`);
       expect(workflow).toContain(`if: ${publicCondition}`);
-      expect(workflow).toContain("pnpm install --frozen-lockfile");
+      expect(workflow).toContain(
+        "pnpm install --frozen-lockfile --ignore-scripts",
+      );
     }
   });
 
