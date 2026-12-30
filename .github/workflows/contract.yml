@@ -47,18 +47,28 @@ jobs:
       - name: Locate compiled tools
         id: tools
         run: |
-          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
-          echo "gobin=$(go env GOPATH)/bin" >> "$GITHUB_OUTPUT"
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          gobin="$(go env GOPATH)/bin"
+          {
+            echo "prefix=contract-tools-$ImageOS-$RUNNER_ARCH-$MARKOLO_SHARED_STANDARDS_REF"
+            echo "image=$ImageVersion"
+            echo "gobin=$gobin"
+          } >> "$GITHUB_OUTPUT"
+          echo "$gobin" >> "$GITHUB_PATH"
       - name: Cache compiled Bash and actionlint
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
         with:
-          key: contract-tools-${{ steps.tools.outputs.image }}-${{ runner.arch }}-${{ env.MARKOLO_SHARED_STANDARDS_REF }}
+          key: ${{ steps.tools.outputs.prefix }}-${{ steps.tools.outputs.image }}
+          restore-keys: ${{ steps.tools.outputs.prefix }}
           path: |
             ${{ runner.temp }}/contract-bash
             ${{ steps.tools.outputs.gobin }}/actionlint
-      - name: Restore compiled Bash when available
+      - name: Check restored tools before use
+        env:
+          ACTIONLINT: ${{ steps.tools.outputs.gobin }}/actionlint
         run: |
+          if [[ -f "$ACTIONLINT" ]] && ! "$ACTIONLINT" -version >/dev/null 2>&1; then
+            rm -f -- "$ACTIONLINT"
+          fi
           if [[ -x "$RUNNER_TEMP/contract-bash" ]] && "$RUNNER_TEMP/contract-bash" --noprofile --norc -c ':'; then
             sudo install -m 755 "$RUNNER_TEMP/contract-bash" /usr/local/bin/bash
           fi
