@@ -9,7 +9,6 @@ import type {
   FeedAllocation,
   FeedConfig,
   FeedDocument,
-  FeedItem,
   FeedTab,
 } from "./types.ts";
 
@@ -75,15 +74,6 @@ function loadAllocationFromDocument(document: FeedDocument): FeedAllocation {
   return mergeAllocations(document, allocations);
 }
 
-function getItemCategory(
-  allocation: FeedAllocation | null | undefined,
-  item: FeedItem,
-  fallbackCategory = "Other",
-): string {
-  if (!item.id) return fallbackCategory;
-  return getAllocationItems(allocation)[item.id]?.category || fallbackCategory;
-}
-
 function assignCategories(
   document: FeedDocument,
   allocation: FeedAllocation | null | undefined,
@@ -140,13 +130,12 @@ function groupPickedRowsByCategory(
 ): FeedTab[] {
   assertFeedDocument(document, "groupPickedRowsByCategory");
   const { fallbackCategory = "Other", preferredCategories = [] } = options;
+  const allocationItems = getAllocationItems(allocation);
   const ids = resolveSelectionList(document, pickSpec);
   const groups = new Map<string, string[]>();
 
   for (const id of ids) {
-    const item = document.items.find((entry) => entry.id === id);
-    if (!item) continue;
-    const category = getItemCategory(allocation, item, fallbackCategory);
+    const category = allocationItems[id]?.category || fallbackCategory;
     const bucket = groups.get(category) || [];
     bucket.push(id);
     groups.set(category, bucket);

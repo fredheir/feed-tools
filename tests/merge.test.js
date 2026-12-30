@@ -201,6 +201,42 @@ describe("mergeDocuments", () => {
     ]);
   });
 
+  test("handles row boundaries, duplicate tokens, and case-insensitive all", () => {
+    const document = {
+      schema_version: 1,
+      source: "x",
+      captured_at: "2026-04-01T00:00:00Z",
+      items: [
+        { id: "x:a", author: { handle: "@a" }, content: { text: "A" } },
+        { id: "x:b", author: { handle: "@b" }, content: { text: "B" } },
+        { id: "x:c", author: { handle: "@c" }, content: { text: "C" } },
+      ],
+    };
+
+    expect(resolveSelectionList(document, "0,4,99,missing,2")).toEqual(["x:b"]);
+    expect(resolveSelectionList(document, "2,x:b,1")).toEqual([
+      "x:b",
+      "x:b",
+      "x:a",
+    ]);
+    expect(resolveSelectionList(document, "2,2,ALL")).toEqual([
+      "x:b",
+      "x:b",
+      "x:a",
+      "x:c",
+    ]);
+    expect(resolveSelectionList(document, "all")).toEqual([
+      "x:a",
+      "x:b",
+      "x:c",
+    ]);
+    expect(resolveSelectionList(document, "ALL")).toEqual([
+      "x:a",
+      "x:b",
+      "x:c",
+    ]);
+  });
+
   test("prefers synthetic keys over generic linkedin company post urls", () => {
     const oldDoc = {
       schema_version: 1,

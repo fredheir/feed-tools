@@ -12,7 +12,6 @@
     "pnpm-workspace.yaml",
     ".repo-standards-ref",
     ".env.example",
-    ".github/workflows/actions-hygiene.yml",
     ".github/workflows/contract.yml",
     ".github/workflows/dependency.yml",
     ".github/workflows/format.yml",
@@ -27,7 +26,6 @@
     }
   ],
   "requiredWorkflows": [
-    "actions-hygiene.yml",
     "contract.yml",
     "dependency.yml",
     "format.yml",

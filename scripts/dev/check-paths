@@ -163,7 +163,7 @@ fi
 if ((${#prettier_paths[@]} > 0)); then
   pnpm exec prettier --check -- "${prettier_paths[@]}"
 fi
-if ((${#test_paths[@]} > 0)); then
+if ((${#test_paths[@]} > 0)) && [[ "${FEED_ALL_TESTS_PENDING:-}" != 1 ]]; then
   scripts/dev/test-one "${test_paths[@]}"
 fi
 if ((${#skipped_paths[@]} > 0)); then

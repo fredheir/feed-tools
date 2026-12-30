@@ -67,6 +67,22 @@ describe("renderDocument", () => {
     expect(html).toContain('class="platform-filter-group"');
   });
 
+  test("renders each group's resolved IDs in order without matching another item's index", () => {
+    const html = renderDocument({
+      source: "x",
+      items: ["2", "b", "c"].map((id, i) => ({
+        id,
+        source: "x",
+        index: i + 1,
+        content: { text: `post-${id}` },
+      })),
+      mask: {
+        tabs: [{ groups: [{ item_ids: ["c", "2"] }, { item_ids: ["b"] }] }],
+      },
+    });
+    expect(html.match(/post-[2bc]\b/g)).toEqual(["post-c", "post-2", "post-b"]);
+  });
+
   test("keeps an ads-only tab visible on first render", () => {
     const html = renderDocument({
       schema_version: 1,
