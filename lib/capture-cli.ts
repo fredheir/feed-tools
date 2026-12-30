@@ -43,33 +43,24 @@ function parseSourceNames(argv: string[]): {
   return { sourceNames, remainingArgs: args };
 }
 
-export function parseCaptureCliArgs(
-  argv: string[],
-  config: FeedConfig,
-): {
-  sourceNames: FeedSourceName[];
+interface ResolvedCaptureOptions {
+  sourceName: FeedSourceName;
   limit: number;
   assetsDir: string;
-  saveDir?: string;
+  saveDir: string;
   browserOptions: FeedBrowserConfig;
-} {
-  const { sourceNames, remainingArgs } = parseSourceNames(argv);
-  if (sourceNames.length === 0) {
-    throw new Error("Provide at least one source");
-  }
-  const [primarySource] = sourceNames;
-  if (!primarySource) {
-    throw new Error("Provide at least one source");
-  }
+}
 
-  const defaults = getCaptureDefaults(config, primarySource);
-  let limit =
-    defaults.default_limit === undefined
-      ? DEFAULT_CAPTURE_LIMIT
-      : parseCaptureLimit(defaults.default_limit, "default_limit");
-  let assetsDir = getAssetsDir(config, primarySource);
-  let saveDir: string | undefined;
-  let browserOptions = getCaptureBrowserOptions(config, primarySource);
+function parseSourceOptions(
+  remainingArgs: string[],
+  config: FeedConfig,
+  sourceName: FeedSourceName,
+): ResolvedCaptureOptions {
+  const defaults = getCaptureDefaults(config, sourceName);
+  let limit = defaults.default_limit ?? DEFAULT_CAPTURE_LIMIT;
+  let assetsDir = getAssetsDir(config, sourceName);
+  let saveDir = defaults.save_dir;
+  let browserOptions = getCaptureBrowserOptions(config, sourceName);
   let args = remainingArgs;
 
   if (args[0] && !args[0].startsWith("--")) {
@@ -85,11 +76,7 @@ export function parseCaptureCliArgs(
       continue;
     }
     if (arg === "--save-dir") {
-      saveDir = resolveCanonicalSaveDir(
-        config,
-        requireArgValue(args, index, arg),
-        primarySource,
-      );
+      saveDir = requireArgValue(args, index, arg);
       index += 1;
       continue;
     }
@@ -144,12 +131,25 @@ export function parseCaptureCliArgs(
   }
 
   return {
-    sourceNames,
+    sourceName,
     limit,
     assetsDir,
-    ...(saveDir !== undefined && { saveDir }),
+    saveDir: resolveCanonicalSaveDir(config, saveDir, sourceName),
     browserOptions,
   };
+}
+
+export function parseCaptureCliArgs(
+  argv: string[],
+  config: FeedConfig,
+): ResolvedCaptureOptions[] {
+  const { sourceNames, remainingArgs } = parseSourceNames(argv);
+  if (sourceNames.length === 0) {
+    throw new Error("Provide at least one source");
+  }
+  return sourceNames.map((sourceName) =>
+    parseSourceOptions(remainingArgs, config, sourceName),
+  );
 }
 
 function printCategorizationHint(sourceName: string): void {
@@ -169,31 +169,18 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   }
 
   const config = loadConfig();
-  const { sourceNames, limit, assetsDir, saveDir, browserOptions } =
-    parseCaptureCliArgs(argv, config);
+  const captures = parseCaptureCliArgs(argv, config);
 
   const documents: FeedDocument[] = [];
-  for (const sourceName of sourceNames) {
-    const sourceDefaults = getCaptureDefaults(config, sourceName);
-    const sourceSaveDir = resolveCanonicalSaveDir(
-      config,
-      saveDir || sourceDefaults.save_dir,
-      sourceName,
-    );
-    const sourceBrowserOptions = {
-      ...getCaptureBrowserOptions(config, sourceName),
-      ...browserOptions,
-    };
+  for (const { sourceName, ...options } of captures) {
     const adapter = getSourceManifest(sourceName);
     if (!adapter) {
       throw new Error(`Unsupported source: ${sourceName}`);
     }
-    const { document, needsClassification } = await runSourceCapture(adapter, {
-      limit,
-      assetsDir: assetsDir || getAssetsDir(config, sourceName),
-      saveDir: sourceSaveDir,
-      browserOptions: sourceBrowserOptions,
-    });
+    const { document, needsClassification } = await runSourceCapture(
+      adapter,
+      options,
+    );
     if (needsClassification) {
       printCategorizationHint(sourceName);
     }
