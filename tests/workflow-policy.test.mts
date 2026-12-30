@@ -17,10 +17,8 @@ const publicCondition =
   "github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')";
 
 const publicValidationWorkflows = [
-  ["dead-code.yml", "dead-code"],
   ["dependency.yml", "dependency"],
   ["format.yml", "format"],
-  ["lint.yml", "lint"],
   ["tests.yml", "test"],
   ["typecheck.yml", "typecheck"],
   ["slop-scan.yml", "ratchet"],
@@ -77,7 +75,7 @@ describe("workflow trust boundaries", () => {
         `MARKOLO_SHARED_STANDARDS_REF: ${sharedRef}`,
       );
     }
-    for (const name of ["actions-hygiene.yml", "contract.yml", "secrets.yml"]) {
+    for (const name of ["contract.yml", "secrets.yml"]) {
       expect(readWorkflow(name)).toContain(
         `MARKOLO_SHARED_STANDARDS_REF: ${sharedRef}`,
       );
@@ -112,7 +110,6 @@ describe("workflow trust boundaries", () => {
 
   it("keeps standards-only jobs private", () => {
     for (const [name, jobName] of [
-      ["actions-hygiene.yml", "actions-hygiene"],
       ["contract.yml", "contract"],
       ["secrets.yml", "secrets"],
     ] as const) {

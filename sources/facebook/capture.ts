@@ -1,40 +1,26 @@
-#!/usr/bin/env node
+import type { SourceManifest } from "../../lib/source-manifest.ts";
+import type {
+  BrowserSession,
+  FeedItem,
+  FeedMedia,
+  FeedDocument,
+} from "../../lib/types.ts";
+import { SOURCE_SIGNIN_TARGETS } from "../../lib/source-metadata.ts";
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  canonicalizeItemUrl,
-  isPlainObject,
-  normalizeItemShape,
-} from "../../lib/item-shape.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
-import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
-import { jitterTimeout } from "../../lib/browser.ts";
+import { parseFacebookLink, stripTracking } from "../../lib/item-shape.ts";
 import type { FacebookSnapshotLine } from "./parse.ts";
 import {
   cleanAuthorHeading,
   cleanBodyText,
   extractCardFromLabel,
-  extractFacebookSourceItemId,
   extractHrefFromHtml,
   extractImageSrcFromHtml,
   isAgeLabel,
-  isFacebookPermalinkUrl,
   isFacebookItemWorthKeeping,
   isFacebookStopHeading,
   isNoiseStaticText,
   parseSnapshotLine,
-  scoreFacebookItemQuality,
 } from "./parse.ts";
-import type {
-  BrowserSession,
-  CaptureAdapter,
-  FeedBrowserConfig,
-  FeedDocument,
-  FeedItem,
-  FeedMedia,
-} from "../../lib/types.ts";
 
 type FacebookEnrichmentRef = {
   ref: string;
@@ -328,18 +314,16 @@ function enrichFacebookItem(
     if (!linkRef.ref) continue;
     try {
       const html = browser.getHtml(`@${linkRef.ref}`);
-      const href = canonicalizeItemUrl("facebook", extractHrefFromHtml(html));
-      if (!href) continue;
-
-      if (!permalinkUrl && isFacebookPermalinkUrl(href)) {
-        permalinkUrl = href;
-        sourceItemId = extractFacebookSourceItemId(href) || sourceItemId;
+      const link = parseFacebookLink(extractHrefFromHtml(html));
+      if (!link) continue;
+      const { href, kind } = link;
+      if (link.sourceItemId) {
+        if (!permalinkUrl) {
+          permalinkUrl = href;
+          sourceItemId = link.sourceItemId;
+        }
         continue;
       }
-
-      if (isFacebookPermalinkUrl(href)) continue;
-
-      const kind = href.includes("facebook.com") ? "entity" : "link";
       if (seenEmbeddedLinks.has(href)) continue;
       seenEmbeddedLinks.add(href);
       embeddedLinks.push({
@@ -378,107 +362,23 @@ function captureFacebookSnapshot(browser: BrowserSession): string {
   return browser.snapshotText(["-c"]);
 }
 
-function prepareFacebookFeed(browser: BrowserSession): void {
-  const shortWait = jitterTimeout(900, 300);
-  const mediumWait = jitterTimeout(1600, 500);
-  browser.ensureUrl("https://www.facebook.com/");
-  browser.reloadCurrentTab();
-  browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
-  browser.evalText(`(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
-    return JSON.stringify({ ok: true });
-  })()`);
-  browser.tryWaitForFunction(
-    `(() => {
-      const text = document.body?.innerText || "";
-      const feedishText =
-        text.includes("Feed posts") ||
-        text.includes("What's on your mind") ||
-        text.includes("Create story") ||
-        text.includes("Reels");
-      const feedishDom =
-        document.querySelectorAll('[role="feed"], [role="article"], div[aria-posinset]').length > 0;
-      return feedishText || feedishDom;
-    })()`,
-    mediumWait,
+function readPage(browser: BrowserSession, limit: number) {
+  const document = parseSnapshotDocument(
+    captureFacebookSnapshot(browser),
+    limit * 2,
   );
-  assertFeedPageAccessible({ sourceName: "facebook", browser });
+  return {
+    ...document,
+    items: document.items.map((item) => enrichFacebookItem(item, browser)),
+  };
 }
 
-async function captureDocument({
-  limit = 12,
-  browserOptions = {},
-}: {
-  limit?: number;
-  browserOptions?: FeedBrowserConfig;
-}): Promise<FeedDocument> {
-  return captureBrowserFeed({
-    sourceName: "facebook",
-    limit,
-    browserOptions,
-    prepareFeed: prepareFacebookFeed,
-    captureBatch({ browser, limit, collectedItems, collectItems }) {
-      const mergeBatch = (snapshot: string): void => {
-        const document = parseSnapshotDocument(snapshot, limit * 2);
-        collectItems(document.items, {
-          mapItem: (rawItem: unknown) =>
-            enrichFacebookItem(rawItem as FacebookCaptureItem, browser),
-          shouldInclude: isFacebookItemWorthKeeping,
-        });
-      };
-
-      mergeBatch(captureFacebookSnapshot(browser));
-
-      const scrollPasses = Math.max(3, Math.min(8, limit));
-      let stagnantPasses = 0;
-      for (
-        let index = 0;
-        index < scrollPasses &&
-        collectedItems.length < limit &&
-        stagnantPasses < 2;
-        index += 1
-      ) {
-        const beforeCount = collectedItems.length;
-        const { scrollHeight: beforeHeight } = browser.evalJson<{
-          scrollHeight: number;
-        }>(`(() => JSON.stringify({
-          scrollHeight: document.scrollingElement?.scrollHeight || document.body?.scrollHeight || 0
-        }))()`);
-        browser.evalText(`(() => {
-          window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "instant" });
-          return JSON.stringify({ ok: true, y: window.scrollY });
-        })()`);
-        try {
-          browser.waitForFunction(
-            `(document.scrollingElement?.scrollHeight || document.body?.scrollHeight || 0) > ${beforeHeight}`,
-            2500,
-          );
-        } catch (err) {
-          void err;
-        }
-        mergeBatch(captureFacebookSnapshot(browser));
-        stagnantPasses =
-          collectedItems.length > beforeCount ? 0 : stagnantPasses + 1;
-      }
-    },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({ sourceName: "facebook", browser, document });
-    },
-  });
-}
-
-const source = {
-  name: "facebook",
-  captureDocument,
-} satisfies CaptureAdapter;
-
-// CiC path reads the rendered DOM directly because the accessibility-tree
-// snapshot used by the default adapter has no equivalent inside Chrome.
-export function buildExtractionScript(limit: number): string {
+// The Chrome adapter reads rendered articles instead of accessibility snapshots.
+function buildExtractionScript(limit: number): string {
   return buildBrowserRuntimeScript(
     limit,
     `
-    const FB_BASE = "https://www.facebook.com";
+    const FB_BASE = ${JSON.stringify(new URL(SOURCE_SIGNIN_TARGETS.facebook.url).origin)};
     const RESERVED_PLAIN_PROFILE_SLUGS = new Set([
       'ads',
       'events',
@@ -500,38 +400,13 @@ export function buildExtractionScript(limit: number): string {
       'watch',
     ]);
 
-    function isPostPermalink(url) {
-      try {
-        const parsed = new URL(url, FB_BASE);
-        const host = parsed.hostname.replace(/^www\\./, '');
-        if (host !== 'facebook.com' && !host.endsWith('.facebook.com')) return false;
-        const path = parsed.pathname.replace(/\\/+$/, '');
-        if (/\\/groups\\/[^/]+\\/(?:posts|permalink)\\/[^/?#]+$/i.test(path)) return true;
-        if (/\\/reel\\/\\d+$/i.test(path)) return true;
-        if (/\\/videos\\/\\d+$/i.test(path)) return true;
-        if (/\\/[^/]+\\/posts\\/[^/?#]+$/i.test(path)) return true;
-        if (path === '/watch' && parsed.searchParams.get('v')) return true;
-        if (path === '/photo' && parsed.searchParams.get('fbid')) return true;
-        if (path === '/permalink.php' && parsed.searchParams.get('story_fbid')) return true;
-      } catch {
-        return false;
+    function articleLinks(root) {
+      const links=[];
+      for(const anchor of root.querySelectorAll('a[href]')) {
+        const link=parseFacebookLink(anchor.getAttribute('href'));
+        if(link) links.push({...link, text:textOf(anchor) || null});
       }
-      return false;
-    }
-
-    function pickPermalink(root) {
-      const links = Array.from(root.querySelectorAll('a[href]'));
-      for (const link of links) {
-        const href = link.getAttribute('href') || '';
-        const abs = makeAbsoluteUrl(href, FB_BASE);
-        if (!abs) continue;
-        if (isPostPermalink(abs)) {
-          return abs;
-        }
-      }
-      const timeLink = root.querySelector('a[role="link"] time, a[role="link"] abbr')?.closest('a[href]');
-      const timeHref = timeLink?.getAttribute('href');
-      return timeHref ? makeAbsoluteUrl(timeHref, FB_BASE) : null;
+      return links;
     }
 
     function pickAuthorLink(root) {
@@ -553,14 +428,9 @@ export function buildExtractionScript(limit: number): string {
       return fallback || null;
     }
 
-    function hasPlainAuthorFallbackEvidence(root) {
-      return Boolean(pickPlainAuthorLink(root) && pickPermalink(root));
-    }
-
     function isPlainProfileHref(href) {
       const value = String(href || '');
-      const absolute = makeAbsoluteUrl(value, FB_BASE);
-      if (absolute && isPostPermalink(absolute)) return false;
+      if (parseFacebookLink(value)?.sourceItemId) return false;
       const match = value.match(/^\\/([A-Za-z0-9._-]+)\\/?(?:$|[?#])/);
       if (!match) return false;
       const slug = match[1].toLowerCase();
@@ -580,15 +450,15 @@ export function buildExtractionScript(limit: number): string {
       return null;
     }
 
-    function isNoiseRoot(root) {
+    function isNoiseRoot(root, permalink) {
       const text = (root.innerText || '').replace(/\\s+/g, ' ').trim();
       if (!text) return true;
       if (/^People you may know/i.test(text)) return true;
       if (/^Suggested for you/i.test(text)) return true;
       if (/^Friend requests/i.test(text)) return true;
       if (/^Stories/i.test(text)) return true;
-      if (/^Reels\b/i.test(text)) return true;
-      if (!root.querySelector('h2, h3, h4, strong a[href]') && !hasPlainAuthorFallbackEvidence(root)) return true;
+      if (/^Reels\\b/i.test(text)) return true;
+      if (!root.querySelector('h2, h3, h4, strong a[href]') && !(permalink && pickPlainAuthorLink(root))) return true;
       return false;
     }
 
@@ -650,20 +520,18 @@ export function buildExtractionScript(limit: number): string {
         .join('\\n');
     }
 
-    function getEmbeddedLinks(root, permalinkUrl) {
-      const out = [];
-      const seen = new Set();
-      for (const link of Array.from(root.querySelectorAll('a[href]'))) {
-        const href = makeAbsoluteUrl(link.getAttribute('href'), FB_BASE);
-        if (!href || href === permalinkUrl || seen.has(href)) continue;
-        if (/^https:\\/\\/www\\.facebook\\.com\\/(?:plugins|sharer|home|login|stories)/i.test(href)) continue;
-        if (/^https:\\/\\/www\\.facebook\\.com\\/[A-Za-z0-9._-]+\\/?$/.test(href)) continue;
+    function getEmbeddedLinks(links) {
+      const out=[];
+      const seen=new Set();
+      for (const {href,kind,sourceItemId,text} of links) {
+        if(sourceItemId || seen.has(href)) continue;
+        if (kind==='entity') {
+          const pathname=new URL(href).pathname;
+          if (/^\\/(?:plugins|sharer|home|login|stories)(?:\\/|$)/i.test(pathname)) continue;
+          if (/^\\/[A-Za-z0-9._-]+\\/?$/.test(pathname)) continue;
+        }
         seen.add(href);
-        out.push({
-          href,
-          text: textOf(link) || null,
-          kind: /facebook\\.com/i.test(href) ? 'entity' : 'link',
-        });
+        out.push({href,text,kind});
       }
       return out;
     }
@@ -685,8 +553,9 @@ export function buildExtractionScript(limit: number): string {
     const items = candidateRoots()
       .slice(0, limit * 3)
       .map((root) => {
-        if (isNoiseRoot(root)) return null;
-        const permalinkUrl = pickPermalink(root);
+        const links=articleLinks(root);
+        const permalink=links.find(link=>link.sourceItemId);
+        if (isNoiseRoot(root,permalink)) return null;
         const authorLink = pickAuthorLink(root);
         const authorName = textOf(authorLink) || null;
         const authorHref = authorLink?.href ? makeAbsoluteUrl(authorLink.getAttribute('href'), FB_BASE) : null;
@@ -694,7 +563,7 @@ export function buildExtractionScript(limit: number): string {
         const text = getPostText(root, authorName);
         if (!text || text.length < 12) return null;
         return {
-          url: permalinkUrl,
+          url: permalink?.href ?? null,
           author: {
             handle: authorName,
             display_name: authorName,
@@ -705,7 +574,7 @@ export function buildExtractionScript(limit: number): string {
           stats: getStats(root),
           media: getMedia(root, authorImageUrl),
           cards: [],
-          embedded_links: getEmbeddedLinks(root, permalinkUrl),
+          embedded_links: getEmbeddedLinks(links),
           thread: {
             has_thread_line: false,
             thread_line_height: null,
@@ -727,53 +596,13 @@ export function buildExtractionScript(limit: number): string {
       items,
     });
     `,
+    [stripTracking, parseFacebookLink],
   );
 }
 
-type RawFacebookExtractionPayload = {
-  captured_at?: string | null;
-  items: Parameters<typeof normalizeItemShape>[0][];
-};
-
-function assertRawFacebookExtractionPayload(
-  payload: unknown,
-): asserts payload is RawFacebookExtractionPayload {
-  if (!isPlainObject(payload) || !Array.isArray(payload.items)) {
-    throw new Error("Invalid facebook extraction payload");
-  }
-}
-
-export function normalizeFacebookExtractionDocument(
-  payload: unknown,
-): FeedDocument {
-  assertRawFacebookExtractionPayload(payload);
-  const capturedAt =
-    typeof payload.captured_at === "string" && payload.captured_at
-      ? payload.captured_at
-      : new Date().toISOString();
-  const items = payload.items
-    .map((item, index) => {
-      const url = typeof item.url === "string" ? item.url : null;
-      const sourceItemId =
-        extractFacebookSourceItemId(url) ||
-        (typeof item.source_item_id === "string" ? item.source_item_id : null);
-      return normalizeItemShape(
-        { ...item, source_item_id: sourceItemId },
-        { source: "facebook", index: index + 1 },
-      );
-    })
-    .filter((item) => isFacebookItemWorthKeeping(item));
-  return {
-    schema_version: 1,
-    source: "facebook",
-    captured_at: capturedAt,
-    items,
-  };
-}
-
-export {
-  source,
-  extractFacebookSourceItemId,
-  isFacebookItemWorthKeeping,
-  scoreFacebookItemQuality,
-};
+export const source = {
+  name: "facebook",
+  buildExtractionScript,
+  readPage,
+  shouldInclude: isFacebookItemWorthKeeping,
+} satisfies SourceManifest;

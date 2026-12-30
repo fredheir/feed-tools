@@ -1,87 +1,5 @@
-#!/usr/bin/env node
+import type { SourceManifest } from "../../lib/source-manifest.ts";
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-import {
-  assertAuthenticatedCapture,
-  assertFeedPageAccessible,
-} from "../../lib/source-capture.ts";
-import { captureBrowserFeed } from "../../lib/browser-feed-capture.ts";
-import { jitterTimeout } from "../../lib/browser.ts";
-import { isPlainObject, normalizeItemShape } from "../../lib/item-shape.ts";
-import type {
-  BrowserSession,
-  CaptureAdapter,
-  FeedBrowserConfig,
-  FeedDocument,
-} from "../../lib/types.ts";
-
-type RawBlueskyExtractionItem = Parameters<typeof normalizeItemShape>[0];
-
-type RawBlueskyExtractionPayload = {
-  captured_at?: string | null;
-  items: RawBlueskyExtractionItem[];
-};
-
-type BlueskyFeedState = {
-  url: string;
-  feedItems: number;
-  text: string;
-};
-
-function assertRawBlueskyExtractionPayload(
-  payload: unknown,
-): asserts payload is RawBlueskyExtractionPayload {
-  if (!isPlainObject(payload) || !Array.isArray(payload.items)) {
-    throw new Error("Invalid bluesky extraction payload");
-  }
-}
-
-function normalizeBlueskyExtractionDocument(payload: unknown): FeedDocument {
-  assertRawBlueskyExtractionPayload(payload);
-  const capturedAt =
-    typeof payload.captured_at === "string" && payload.captured_at
-      ? payload.captured_at
-      : new Date().toISOString();
-
-  return {
-    schema_version: 1,
-    source: "bluesky",
-    captured_at: capturedAt,
-    items: payload.items.map((item, index) =>
-      normalizeItemShape(item, { source: "bluesky", index: index + 1 }),
-    ),
-  };
-}
-
-function parseBlueskyFeedState(state: unknown): BlueskyFeedState {
-  if (!isPlainObject(state)) {
-    throw new Error("Invalid bluesky feed state");
-  }
-  if (
-    typeof state.url !== "string" ||
-    typeof state.feedItems !== "number" ||
-    !Number.isFinite(state.feedItems) ||
-    typeof state.text !== "string"
-  ) {
-    throw new Error("Invalid bluesky feed state");
-  }
-  return {
-    url: state.url,
-    feedItems: state.feedItems,
-    text: state.text,
-  };
-}
-
-function parseDomCount(state: unknown): { count: number } {
-  if (!isPlainObject(state)) {
-    throw new Error("Invalid bluesky DOM count");
-  }
-  if (typeof state.count !== "number" || !Number.isFinite(state.count)) {
-    throw new Error("Invalid bluesky DOM count");
-  }
-  return {
-    count: state.count,
-  };
-}
 
 function extractBlueskySourceItemId(
   url: string | null | undefined,
@@ -89,6 +7,8 @@ function extractBlueskySourceItemId(
   if (!url) return null;
   try {
     const parsed = new URL(url, "https://bsky.app");
+    if (!/^https?:$/.test(parsed.protocol) || parsed.hostname !== "bsky.app")
+      return null;
     const match = parsed.pathname.match(/\/profile\/([^/]+)\/post\/([^/?#]+)/);
     if (!match) return null;
     return `${match[1]}/post/${match[2]}`;
@@ -254,115 +174,8 @@ function buildExtractionScript(limit: number): string {
   );
 }
 
-function prepareBlueskyFeed(browser: BrowserSession): void {
-  const shortWait = jitterTimeout(900, 300);
-  const mediumWait = jitterTimeout(1600, 500);
-  browser.ensureTab("https://bsky.app/", "https://bsky.app/");
-  const existingFeedState = parseBlueskyFeedState(
-    browser.evalJson(`(() => JSON.stringify({
-    url: location.href,
-    feedItems: document.querySelectorAll('[data-testid^="feedItem-by-"]').length,
-    text: document.body?.innerText || ""
-  }))()`),
-  );
-  if (
-    String(existingFeedState.url || "").startsWith("https://bsky.app/") &&
-    Number(existingFeedState.feedItems || 0) > 0
-  ) {
-    return;
-  }
-  browser.reloadCurrentTab();
-  browser.tryWaitForFunction("document.readyState === 'complete'", shortWait);
-  browser.tryWaitForFunction(
-    `(() => {
-      const feedItems = document.querySelectorAll('[data-testid^="feedItem-by-"]').length;
-      const text = document.body?.innerText || "";
-      return feedItems > 0 || text.includes("Home") || text.includes("Discover");
-    })()`,
-    mediumWait,
-  );
-  assertFeedPageAccessible({ sourceName: "bluesky", browser });
-  browser.evalText(`(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
-    return JSON.stringify({ ok: true });
-  })()`);
-  browser.tryWaitForFunction(
-    `(() => {
-      const feedItems = document.querySelectorAll('[data-testid^="feedItem-by-"]').length;
-      const text = document.body?.innerText || "";
-      return feedItems > 0 || text.includes("Home") || text.includes("Discover");
-    })()`,
-    jitterTimeout(900, 300),
-  );
-}
-
-async function captureDocument({
-  limit = 12,
-  browserOptions = {},
-}: {
-  limit?: number;
-  browserOptions?: FeedBrowserConfig;
-}): Promise<FeedDocument> {
-  return captureBrowserFeed({
-    sourceName: "bluesky",
-    limit,
-    browserOptions,
-    prepareFeed: prepareBlueskyFeed,
-    captureBatch({ browser, limit, collectedItems, collectItems }) {
-      const mergeBatch = (payload: unknown): void => {
-        const document = normalizeBlueskyExtractionDocument(payload);
-        collectItems(document.items);
-      };
-
-      mergeBatch(browser.evalJson(buildExtractionScript(limit)));
-
-      const scrollPasses = Math.max(4, Math.min(12, limit + 2));
-      let stagnantPasses = 0;
-      for (
-        let index = 0;
-        index < scrollPasses &&
-        collectedItems.length < limit &&
-        stagnantPasses < 3;
-        index += 1
-      ) {
-        const beforeCount = collectedItems.length;
-        const { count: knownDomItems } = parseDomCount(
-          browser.evalJson(`(() => JSON.stringify({
-          count: document.querySelectorAll('[data-testid^="feedItem-by-"]').length
-        }))()`),
-        );
-        browser.evalText(`(() => {
-          window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "instant" });
-          return JSON.stringify({ ok: true, y: window.scrollY });
-        })()`);
-        try {
-          browser.waitForFunction(
-            `document.querySelectorAll('[data-testid^="feedItem-by-"]').length > ${knownDomItems}`,
-            2500,
-          );
-        } catch (err) {
-          // Timed out waiting for new feed rows; continue scrolling.
-          void err;
-        }
-        mergeBatch(browser.evalJson(buildExtractionScript(limit)));
-        stagnantPasses =
-          collectedItems.length > beforeCount ? 0 : stagnantPasses + 1;
-      }
-    },
-    afterCapture({ browser, document }) {
-      assertAuthenticatedCapture({ sourceName: "bluesky", browser, document });
-    },
-  });
-}
-
-const source = {
+export const source = {
   name: "bluesky",
-  captureDocument,
-} satisfies CaptureAdapter;
-
-export {
   buildExtractionScript,
-  normalizeBlueskyExtractionDocument,
-  source,
-  extractBlueskySourceItemId,
-};
+} satisfies SourceManifest;
+export { extractBlueskySourceItemId };

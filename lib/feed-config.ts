@@ -1,37 +1,35 @@
-/**
- * Declarative per-source configuration for Claude in Chrome (CiC) capture.
- *
- * Each source defines the navigation target, ready-check expressions,
- * scroll strategy, and authentication-blocked patterns.  The agent uses
- * this metadata to drive the browser via MCP tools instead of CDP.
- */
-
 import {
-  SOURCE_ACCESS_POLICIES,
   SOURCE_SIGNIN_TARGETS,
   type FeedSourceName,
-} from "../source-metadata.ts";
+} from "./source-metadata.ts";
 
 const SCROLL_TOP_SCRIPT = `window.scrollTo({ top: 0, behavior: "instant" })`;
 const SCROLL_DOWN_WINDOW = `window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "instant" })`;
 
-function sourceAccess(sourceName: FeedSourceName): {
+interface FeedConfig {
   url: string;
   urlPrefixes: string[];
   blockedUrlPatterns: string[];
   blockedTextPatterns: string[];
-} {
-  return {
-    url: SOURCE_SIGNIN_TARGETS[sourceName].url,
-    urlPrefixes: SOURCE_ACCESS_POLICIES[sourceName].urlPrefixes,
-    blockedUrlPatterns: SOURCE_ACCESS_POLICIES[sourceName].blockedUrlPatterns,
-    blockedTextPatterns: SOURCE_ACCESS_POLICIES[sourceName].blockedTextPatterns,
-  };
+  checkTextOnEmptyOnly?: boolean;
+  readyChecks: string[];
+  scrollTopScript: string;
+  scrollDownScript: string;
+  itemCountExpression: string;
+  scrollMetric?: string;
+  exactUrl?: boolean;
+  reload?: "always" | "empty";
+  maxScrolls?: (limit: number) => number;
+  maxStagnant?: number;
 }
 
-const SOURCE_CONFIGS = {
+export const FEEDS: Record<FeedSourceName, FeedConfig> = {
   x: {
-    ...sourceAccess("x"),
+    maxScrolls: () => 0,
+    url: SOURCE_SIGNIN_TARGETS.x.url,
+    urlPrefixes: ["https://x.com/", "https://twitter.com/"],
+    blockedUrlPatterns: ["/i/flow/login"],
+    blockedTextPatterns: ["log in", "sign in"],
     readyChecks: [
       "document.readyState === 'complete'",
       `(() => {
@@ -44,14 +42,10 @@ const SOURCE_CONFIGS = {
         if (articles.length === 0) return false;
         return articles.some(a => {
           const hasText = Boolean(a.querySelector('[data-testid="tweetText"]'));
-          const hasAvatar = Boolean(
-            a.querySelector('[data-testid="Tweet-User-Avatar"] img[src]') ||
-            a.querySelector('img[src*="pbs.twimg.com/profile_images/"]')
-          );
           const hasLink = Array.from(a.querySelectorAll('a[href]')).some(l =>
             /\\/status\\/\\d+$/.test(l.href || '') && !/\\/analytics$/.test(l.href || '')
           );
-          return hasText && hasAvatar && hasLink;
+          return hasText && hasLink;
         });
       })()`,
     ],
@@ -61,7 +55,11 @@ const SOURCE_CONFIGS = {
   },
 
   bluesky: {
-    ...sourceAccess("bluesky"),
+    reload: "empty",
+    url: SOURCE_SIGNIN_TARGETS.bluesky.url,
+    urlPrefixes: [SOURCE_SIGNIN_TARGETS.bluesky.url],
+    blockedUrlPatterns: ["/login"],
+    blockedTextPatterns: ["sign in", "create account"],
     readyChecks: [
       "document.readyState === 'complete'",
       `(() => {
@@ -76,7 +74,12 @@ const SOURCE_CONFIGS = {
   },
 
   linkedin: {
-    ...sourceAccess("linkedin"),
+    reload: "always",
+    maxScrolls: (limit) => Math.max(4, Math.min(14, limit + 2)),
+    url: SOURCE_SIGNIN_TARGETS.linkedin.url,
+    urlPrefixes: ["https://www.linkedin.com/feed"],
+    blockedUrlPatterns: ["/login", "/authwall"],
+    blockedTextPatterns: ["sign in", "join now"],
     readyChecks: [
       "document.readyState === 'complete'",
       `(() => {
@@ -84,17 +87,22 @@ const SOURCE_CONFIGS = {
         return text.includes('Feed post') || text.includes('Promoted') || text.length > 1000;
       })()`,
     ],
-    scrollTopScript: SCROLL_TOP_SCRIPT,
+    scrollTopScript: `(document.querySelector("main") || window).scrollTo({ top:0,behavior:"instant" })`,
+    scrollMetric: `document.querySelector("main")?.scrollHeight || document.scrollingElement?.scrollHeight || 0`,
     scrollDownScript: `(() => {
       const main = document.querySelector('main');
-      if (main) main.scrollBy({ top: Math.round(main.clientHeight * 0.9), behavior: "instant" });
+      if (main) main.scrollBy({ top: Math.round(main.clientHeight * 0.75), behavior: "instant" });
       else window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "instant" });
     })()`,
     itemCountExpression: `(document.querySelector('main')?.innerText.match(/Feed post/g) || []).length`,
   },
 
   instagram: {
-    ...sourceAccess("instagram"),
+    url: SOURCE_SIGNIN_TARGETS.instagram.url,
+    urlPrefixes: [SOURCE_SIGNIN_TARGETS.instagram.url],
+    blockedUrlPatterns: ["/accounts/login", "/challenge/", "/checkpoint/"],
+    blockedTextPatterns: ["log in"],
+    checkTextOnEmptyOnly: true,
     readyChecks: [
       "document.readyState === 'complete'",
       `(() => {
@@ -109,7 +117,12 @@ const SOURCE_CONFIGS = {
   },
 
   tiktok: {
-    ...sourceAccess("tiktok"),
+    exactUrl: true,
+    url: SOURCE_SIGNIN_TARGETS.tiktok.url,
+    urlPrefixes: [SOURCE_SIGNIN_TARGETS.tiktok.url],
+    blockedUrlPatterns: ["/login", "captcha"],
+    blockedTextPatterns: ["log in", "captcha"],
+    checkTextOnEmptyOnly: true,
     readyChecks: [
       "document.readyState === 'complete'",
       `(() => {
@@ -124,17 +137,27 @@ const SOURCE_CONFIGS = {
       })()`,
     ],
     scrollTopScript: SCROLL_TOP_SCRIPT,
-    scrollDownScript: SCROLL_DOWN_WINDOW,
-    itemCountExpression: `document.querySelectorAll('article[data-e2e="recommend-list-item-container"]').length`,
+    scrollDownScript: `window.scrollBy({top:Math.round(window.innerHeight*0.92),behavior:"instant"})`,
+    itemCountExpression: `document.querySelectorAll('article[data-e2e="recommend-list-item-container"]').length + (window.__$UNIVERSAL_DATA$__?.__DEFAULT_SCOPE__?.["webapp.updated-items"]?.length || 0)`,
   },
 
   youtube: {
-    ...sourceAccess("youtube"),
+    exactUrl: true,
+    maxScrolls: (limit) => Math.max(2, Math.min(6, limit)),
+    maxStagnant: 6,
+    url: SOURCE_SIGNIN_TARGETS.youtube.url,
+    urlPrefixes: [SOURCE_SIGNIN_TARGETS.youtube.url],
+    blockedUrlPatterns: ["consent", "sorry"],
+    blockedTextPatterns: [
+      "Turn on history",
+      "Make YouTube your own",
+      "Leave history off",
+    ],
     readyChecks: [
       "document.readyState === 'complete'",
       `(() => {
         const hasFeedTabs = document.querySelectorAll('[role="tab"]').length > 0;
-        const hasVideoCards = document.querySelectorAll('div.ytLockupViewModelHost').length > 0;
+        const hasVideoCards = document.querySelectorAll('div.ytLockupViewModelHost, ytd-rich-item-renderer, ytd-video-renderer').length > 0;
         const hasShortsCards = document.querySelectorAll('ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2').length > 0;
         return hasFeedTabs && (hasVideoCards || hasShortsCards);
       })()`,
@@ -145,45 +168,37 @@ const SOURCE_CONFIGS = {
     ],
     scrollTopScript: SCROLL_TOP_SCRIPT,
     scrollDownScript: `window.scrollBy({ top: Math.round(window.innerHeight * 0.8), behavior: "instant" })`,
-    itemCountExpression: `document.querySelectorAll('div.ytLockupViewModelHost, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2').length`,
+    itemCountExpression: `document.querySelectorAll('div.ytLockupViewModelHost, ytd-rich-item-renderer, ytd-video-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2').length`,
   },
 
   facebook: {
-    ...sourceAccess("facebook"),
+    exactUrl: true,
+    reload: "always",
+    maxScrolls: (limit) => Math.max(3, Math.min(8, limit)),
+    maxStagnant: 2,
+    url: SOURCE_SIGNIN_TARGETS.facebook.url,
+    urlPrefixes: ["https://www.facebook.com/", "https://m.facebook.com/"],
+    blockedUrlPatterns: ["/login", "/checkpoint"],
+    blockedTextPatterns: [
+      "log in to facebook",
+      "forgotten password",
+      "forgot password",
+    ],
     readyChecks: [
       "document.readyState === 'complete'",
       `(() => {
-        const articles = document.querySelectorAll('[role="article"]').length;
+        const articles = document.querySelectorAll('[role="feed"],[role="article"],[aria-posinset]').length;
         const t = document.body?.innerText || "";
-        return articles > 0 || t.includes("What's on your mind") || t.includes("Stories");
+        return articles > 0 || t.includes("What's on your mind") || t.includes("Stories") || t.includes("Feed posts") || t.includes("Create story") || t.includes("Reels");
       })()`,
     ],
     scrollTopScript: SCROLL_TOP_SCRIPT,
     scrollDownScript: SCROLL_DOWN_WINDOW,
-    itemCountExpression: `document.querySelectorAll('[role="article"]').length`,
+    scrollMetric: `document.scrollingElement?.scrollHeight || document.body?.scrollHeight || 0`,
+    itemCountExpression: `document.querySelectorAll('[role="article"],[aria-posinset]').length`,
   },
-} as const;
+};
 
-type CicSourceName = keyof typeof SOURCE_CONFIGS;
-type CicSourceConfig = (typeof SOURCE_CONFIGS)[CicSourceName];
-
-const hasOwnSourceConfig = (sourceName: string): sourceName is CicSourceName =>
-  Object.prototype.hasOwnProperty.call(SOURCE_CONFIGS, sourceName);
-
-/**
- * Facebook now has a CiC-compatible adapter that reads the rendered DOM
- * directly (see sources/facebook/capture.ts buildExtractionScript).  The
- * legacy accessibility-tree path remains the default for the regular
- * (non-CiC) capture flow.
- */
-
-function getSourceConfig(sourceName: string): CicSourceConfig | null {
-  if (!hasOwnSourceConfig(sourceName)) return null;
-  return SOURCE_CONFIGS[sourceName];
+export function getSourceConfig(name: string) {
+  return Object.hasOwn(FEEDS, name) ? FEEDS[name as FeedSourceName] : null;
 }
-
-function listCicSources(): CicSourceName[] {
-  return Object.keys(SOURCE_CONFIGS) as CicSourceName[];
-}
-
-export { getSourceConfig, listCicSources };

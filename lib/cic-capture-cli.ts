@@ -29,13 +29,13 @@ import {
   getAssetsDir,
   resolveCanonicalSaveDir,
 } from "./config.ts";
-import { getSourceConfig, listCicSources } from "./cic/source-config.ts";
+import { SOURCE_NAMES } from "./source-metadata.ts";
+import { getSourceConfig } from "./feed-config.ts";
 import {
   buildDownloadExtractionScript,
   getExtractionScript,
 } from "../sources/cic-extract.ts";
-import { ingestDocument } from "./cic/ingest.ts";
-import { hasNewUnclassifiedItems } from "./allocation.ts";
+import { ingestDocument } from "./source-capture.ts";
 import { getSourceManifest } from "../sources/manifest.ts";
 
 function usage(): never {
@@ -44,7 +44,7 @@ function usage(): never {
   feed-capture-cic extract <source> [limit] [--download [filename]] [--min-items N] [--stable-ticks N] [--timeout-ms N]
   feed-capture-cic ingest <source> <json-file> [--assets-dir DIR] [--save-dir DIR]
 
-Supported CiC sources: ${listCicSources().join(", ")}
+Supported CiC sources: ${SOURCE_NAMES.join(", ")}
 `);
   process.exit(0);
 }
@@ -53,7 +53,7 @@ function cmdPrep(sourceName: string): void {
   const config = getSourceConfig(sourceName);
   if (!config) {
     console.error(`Source "${sourceName}" is not supported for CiC capture.`);
-    console.error(`Supported: ${listCicSources().join(", ")}`);
+    console.error(`Supported: ${SOURCE_NAMES.join(", ")}`);
     process.exit(1);
   }
   const output = {
@@ -66,6 +66,7 @@ function cmdPrep(sourceName: string): void {
     itemCountExpression: config.itemCountExpression,
     blockedUrlPatterns: config.blockedUrlPatterns,
     blockedTextPatterns: config.blockedTextPatterns,
+    ...(config.checkTextOnEmptyOnly && { checkTextOnEmptyOnly: true }),
   };
   process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
 }
@@ -116,9 +117,10 @@ async function cmdIngest(
   jsonFile: string,
   flags: { assetsDir?: string; saveDir?: string },
 ): Promise<void> {
-  if (!getSourceConfig(sourceName)) {
+  const adapter = getSourceManifest(sourceName);
+  if (!adapter) {
     console.error(`Source "${sourceName}" is not supported for CiC capture.`);
-    console.error(`Supported: ${listCicSources().join(", ")}`);
+    console.error(`Supported: ${SOURCE_NAMES.join(", ")}`);
     process.exit(1);
   }
   if (!fs.existsSync(jsonFile)) {
@@ -152,20 +154,17 @@ async function cmdIngest(
       )
     : flags.saveDir || "";
 
-  const preNormalize = getSourceManifest(sourceName)?.cic.preNormalize;
-  const merged = await ingestDocument(raw, {
-    sourceName,
+  const { document, needsClassification } = await ingestDocument(adapter, raw, {
     assetsDir,
     saveDir,
-    ...(preNormalize !== undefined && { preNormalize }),
   });
 
-  if (hasNewUnclassifiedItems(merged, saveDir)) {
+  if (needsClassification) {
     process.stderr.write("added 1 source requiring categorisation.\n");
     process.stderr.write(`./bin/feed-curate --sources ${sourceName}\n`);
   }
 
-  process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(document, null, 2)}\n`);
 }
 
 const args = process.argv.slice(2);

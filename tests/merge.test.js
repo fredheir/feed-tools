@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { mergeDocuments } from "../lib/merge.ts";
 import { resolveSelectionList } from "../lib/selection.ts";
-import { getSyntheticItemId } from "../lib/item-shape.ts";
 
 describe("mergeDocuments", () => {
   test("deduplicates by stable id and increments capture metadata", () => {
@@ -37,7 +36,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(1);
     expect(merged.items[0].content.text).toBe("new");
     expect(merged.items[0].capture_count).toBe(2);
@@ -93,7 +92,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items[0]).toMatchObject({
       id: "x:1",
       author: {
@@ -149,7 +148,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(2);
     expect(merged.items.map((item) => item.author.handle)).toContain(
       "@shopatvalcero",
@@ -202,6 +201,42 @@ describe("mergeDocuments", () => {
     ]);
   });
 
+  test("handles row boundaries, duplicate tokens, and case-insensitive all", () => {
+    const document = {
+      schema_version: 1,
+      source: "x",
+      captured_at: "2026-04-01T00:00:00Z",
+      items: [
+        { id: "x:a", author: { handle: "@a" }, content: { text: "A" } },
+        { id: "x:b", author: { handle: "@b" }, content: { text: "B" } },
+        { id: "x:c", author: { handle: "@c" }, content: { text: "C" } },
+      ],
+    };
+
+    expect(resolveSelectionList(document, "0,4,99,missing,2")).toEqual(["x:b"]);
+    expect(resolveSelectionList(document, "2,x:b,1")).toEqual([
+      "x:b",
+      "x:b",
+      "x:a",
+    ]);
+    expect(resolveSelectionList(document, "2,2,ALL")).toEqual([
+      "x:b",
+      "x:b",
+      "x:a",
+      "x:c",
+    ]);
+    expect(resolveSelectionList(document, "all")).toEqual([
+      "x:a",
+      "x:b",
+      "x:c",
+    ]);
+    expect(resolveSelectionList(document, "ALL")).toEqual([
+      "x:a",
+      "x:b",
+      "x:c",
+    ]);
+  });
+
   test("prefers synthetic keys over generic linkedin company post urls", () => {
     const oldDoc = {
       schema_version: 1,
@@ -235,29 +270,27 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(2);
   });
 
   test("synthetic ids stay stable when a fallback item moves rows", () => {
-    const first = getSyntheticItemId(
-      {
-        source: "facebook",
-        author: { handle: "Alice" },
-        content: { text: "Same post body" },
-      },
-      "facebook",
-    );
-    const second = getSyntheticItemId(
-      {
-        source: "facebook",
-        author: { handle: "Alice" },
-        content: { text: "Same post body" },
-      },
-      "facebook",
-    );
+    const capture = (index, day) => ({
+      schema_version: 1,
+      source: "facebook",
+      captured_at: `2026-04-0${day}T00:00:00Z`,
+      items: [
+        {
+          index,
+          author: { handle: "Alice" },
+          content: { text: "Same post body" },
+        },
+      ],
+    });
+    const { document: merged } = mergeDocuments(capture(1, 1), capture(9, 2));
 
-    expect(first).toBe(second);
+    expect(merged.items).toHaveLength(1);
+    expect(merged.items[0].capture_count).toBe(2);
   });
 
   test("prefers canonical urls over synthetic ids when aligning fallback items", () => {
@@ -293,7 +326,7 @@ describe("mergeDocuments", () => {
       ],
     };
 
-    const merged = mergeDocuments(oldDoc, newDoc);
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(1);
     expect(merged.items[0].content.text).toBe("updated");
     expect(merged.items[0].capture_count).toBe(2);

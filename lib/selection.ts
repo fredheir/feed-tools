@@ -13,6 +13,12 @@ interface SelectionRow {
   item: FeedItem;
 }
 
+export interface MatchedRow {
+  item: FeedItem;
+  category: string;
+  hits: number;
+}
+
 type SelectionSpec = string | string[];
 
 export function hasPositiveLimit(
@@ -26,11 +32,15 @@ export function loadDocument(inputPath: string): FeedDocument {
   return normalizePersistedDocument(document, { context: "loadDocument" });
 }
 
-export function buildRows(document: FeedDocument): SelectionRow[] {
-  return document.items.map((item, index) => ({
-    row: index + 1,
-    item,
-  }));
+export function buildRows(
+  document: FeedDocument,
+  include?: (item: FeedItem) => boolean,
+): SelectionRow[] {
+  const rows: SelectionRow[] = [];
+  for (const [index, item] of document.items.entries()) {
+    if (!include || include(item)) rows.push({ row: index + 1, item });
+  }
+  return rows;
 }
 
 function summarizeText(value: unknown, maxLength = 110): string {
@@ -74,22 +84,11 @@ export function printRowsWithAllocation(
   allocation: FeedAllocation | null,
   options: {
     limit?: number | null;
-    unclassifiedOnly?: boolean;
     fallbackCategory?: string;
   } = {},
 ): string {
-  const {
-    limit,
-    unclassifiedOnly = false,
-    fallbackCategory = "Other",
-  } = options;
-  let rows = buildRows(document);
-  if (unclassifiedOnly) {
-    rows = rows.filter(
-      ({ item }) =>
-        !item.id || !allocation?.items || !allocation.items[item.id]?.category,
-    );
-  }
+  const { limit, fallbackCategory = "Other" } = options;
+  const rows = buildRows(document);
   const selectedRows = hasPositiveLimit(limit) ? rows.slice(0, limit) : rows;
   return selectedRows
     .map(({ row, item }) => {
@@ -107,24 +106,41 @@ export function printRowsWithAllocation(
     .join("\n");
 }
 
+export function printMatchedRows(
+  rows: MatchedRow[],
+  options: { limit?: number | null } = {},
+): string {
+  const selectedRows = hasPositiveLimit(options.limit)
+    ? rows.slice(0, options.limit)
+    : rows;
+  return selectedRows
+    .map(({ item, category, hits }, index) => {
+      return [
+        index + 1,
+        item.id || "",
+        category,
+        getItemHandle(item),
+        summarizeText(getItemText(item), 140),
+        getItemStatsSummary(item),
+        item.url || "",
+        `hits:${hits}`,
+      ].join("\t");
+    })
+    .join("\n");
+}
+
 export function printClassificationRows(
-  document: FeedDocument,
-  allocation: FeedAllocation | null,
+  rows: SelectionRow[],
+  source: string,
   options: { limit?: number | null } = {},
 ): string {
   const { limit } = options;
-  let rows = buildRows(document).filter(
-    ({ item }) =>
-      !item.id || !allocation?.items || !allocation.items[item.id]?.category,
-  );
-  if (hasPositiveLimit(limit)) {
-    rows = rows.slice(0, limit);
-  }
-  return rows
+  const selectedRows = hasPositiveLimit(limit) ? rows.slice(0, limit) : rows;
+  return selectedRows
     .map(({ row, item }) => {
       return [
         row,
-        item.source || document.source || "",
+        item.source || source || "",
         item.id || "",
         getItemHandle(item),
         summarizeText(getItemText(item), 140),
@@ -149,45 +165,33 @@ export function buildClassificationPrompt(
   return `ERROR: classification step incomplete. ${categoryLine} Please classify each post below against the config curation preferences and relevance policy, then run feed-classify --category Label:rows with explicit row assignments only.`;
 }
 
-function resolveSelectionToken(
-  document: FeedDocument,
-  token: string,
-): string | null {
-  const value = String(token).trim();
-  if (!value) return null;
-
-  const rows = buildRows(document);
-  if (/^\d+$/.test(value)) {
-    const row = Number.parseInt(value, 10);
-    return rows.find((entry) => entry.row === row)?.item.id || null;
-  }
-
-  return rows.find((entry) => entry.item.id === value)?.item.id || null;
-}
-
 export function resolveSelectionList(
   document: FeedDocument,
   spec: SelectionSpec,
 ): string[] {
   const tokens = normalizeSelectionSpec(spec);
-  const allRows = buildRows(document)
-    .map((entry) => entry.item.id)
+  const allIds = document.items
+    .map((item) => item.id)
     .filter((value): value is string => Boolean(value));
+  const idSet = new Set(allIds);
 
-  if (tokens.length === 1 && tokens[0] === "all") {
-    return allRows;
+  let includeAll = false;
+  const explicit: string[] = [];
+  for (const token of tokens) {
+    if (token.toLowerCase() === "all") {
+      includeAll = true;
+      continue;
+    }
+    const resolved = /^\d+$/.test(token)
+      ? document.items[Number.parseInt(token, 10) - 1]?.id || null
+      : idSet.has(token)
+        ? token
+        : null;
+    if (resolved) explicit.push(resolved);
   }
 
-  const explicit = tokens
-    .filter((value) => value.toLowerCase() !== "all")
-    .map((value) => resolveSelectionToken(document, value))
-    .filter((value): value is string => Boolean(value));
-
-  if (!tokens.some((value) => value.toLowerCase() === "all")) {
-    return explicit;
-  }
+  if (!includeAll) return explicit;
 
   const seen = new Set(explicit);
-  const remaining = allRows.filter((id) => !seen.has(id));
-  return explicit.concat(remaining);
+  return explicit.concat(allIds.filter((id) => !seen.has(id)));
 }

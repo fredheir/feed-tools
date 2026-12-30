@@ -310,28 +310,28 @@ export function jitterTimeout(baseMs: number, spreadMs = 750): number {
   return base + Math.floor(Math.random() * (spread + 1));
 }
 
-export function closeBrowserSession(options: FeedBrowserConfig = {}): boolean {
-  const normalized = normalizeBrowserOptions(options);
-  if (!normalized.session) return false;
-  runAgentBrowser(["close"], {
-    session: normalized.session,
-    cdp: normalized.cdp,
-    executablePath: normalized.executablePath,
-    autoConnect: false,
-  });
-  return true;
-}
-
 export function createBrowserSession(
   options: FeedBrowserConfig = {},
 ): BrowserSession {
+  const normalized = normalizeBrowserOptions(options);
+  if (
+    normalized.session &&
+    !normalized.autoConnect &&
+    (normalized.statePath || normalized.profile)
+  ) {
+    runAgentBrowser(["close"], {
+      session: normalized.session,
+      cdp: normalized.cdp,
+      executablePath: normalized.executablePath,
+      autoConnect: false,
+    });
+  }
   const autoConnectedEndpoints = new Map<string | null, string>();
   return createSession(
     {
-      normalizeBrowserOptions,
       runAgentBrowser: (args, config) =>
         runAgentBrowser(args, config, autoConnectedEndpoints),
     },
-    options,
+    normalized,
   );
 }

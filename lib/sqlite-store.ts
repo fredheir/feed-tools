@@ -2,12 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { combineDocuments } from "./document-ops.ts";
+import { getDocumentSources } from "./document-sources.ts";
 import { normalizePersistedDocument } from "./feed-document-normalize.ts";
 import { getPreferredItemKey } from "./item-shape.ts";
 import { hasPositiveLimit } from "./selection.ts";
 import type { FeedAllocation, FeedDocument, FeedItem } from "./types.ts";
 
 type SqliteDatabase = InstanceType<typeof DatabaseSync>;
+
+interface SourceRow {
+  source: string;
+}
 
 interface SourceDocumentRow {
   source: string;
@@ -37,6 +42,8 @@ interface ItemCategoryRow {
 }
 
 interface CaptureOptions {
+  capturedKeys?: ReadonlySet<string>;
+  importHistory?: boolean;
   snapshotPath?: string | null;
   latestPath?: string | null;
 }
@@ -163,14 +170,16 @@ function parseDocumentRow(
   });
 }
 
-function listStoredSourceRows(db: SqliteDatabase): SourceDocumentRow[] {
-  return db
-    .prepare(
-      `SELECT source, document_json
-       FROM source_documents
-       ORDER BY source ASC`,
-    )
-    .all() as unknown as SourceDocumentRow[];
+function selectStoredSources(db: SqliteDatabase): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT source
+         FROM source_documents
+         ORDER BY source ASC`,
+      )
+      .all() as unknown as SourceRow[]
+  ).map((row) => row.source);
 }
 
 function loadCurrentDocumentFromDb(
@@ -195,7 +204,7 @@ function loadCurrentDocumentFromDb(
 function listStoredSources(saveDir: string): string[] {
   const db = openDatabase(saveDir);
   try {
-    return listStoredSourceRows(db).map((row) => row.source);
+    return selectStoredSources(db);
   } finally {
     db.close();
   }
@@ -206,10 +215,12 @@ function persistSourceDocument(
   {
     sourceName,
     document,
+    capturedKeys,
+    importHistory = false,
     snapshotPath = null,
     latestPath = null,
   }: { sourceName: string; document: FeedDocument } & CaptureOptions,
-): number {
+): FeedAllocation {
   const db = openDatabase(saveDir);
   try {
     const normalizedBaseDocument = normalizeStoredDocument(document, {
@@ -262,7 +273,8 @@ function persistSourceDocument(
          last_seen_at = excluded.last_seen_at,
          capture_count = excluded.capture_count,
          last_capture_id = excluded.last_capture_id,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at
+       RETURNING category`,
     );
     const captureItemInsert = db.prepare(
       `INSERT INTO capture_items (capture_id, item_key, position)
@@ -283,6 +295,11 @@ function persistSourceDocument(
       JSON.stringify(normalizedDocument),
     );
 
+    const allocation: FeedAllocation = {
+      version: 1,
+      source: sourceName,
+      items: {},
+    };
     for (const [index, item] of normalizedDocument.items.entries()) {
       const itemKey = getPreferredItemKey(item, {
         source: item.source || sourceName,
@@ -291,7 +308,9 @@ function persistSourceDocument(
       if (!itemKey) {
         throw new Error(`Missing item key for ${sourceName} item ${index + 1}`);
       }
-      itemUpsert.run(
+      const captured = !capturedKeys || capturedKeys.has(itemKey);
+      if (!captured && !importHistory) continue;
+      const { category } = itemUpsert.get(
         itemKey,
         item.source || sourceName,
         item.id || null,
@@ -305,13 +324,14 @@ function persistSourceDocument(
         null,
         0,
         null,
-        captureId,
-      );
-      captureItemInsert.run(captureId, itemKey, index + 1);
+        captured ? captureId : null,
+      ) as { category: string | null };
+      if (item.id && category) allocation.items[item.id] = { category };
+      if (captured) captureItemInsert.run(captureId, itemKey, index + 1);
     }
 
     db.exec("COMMIT");
-    return captureId;
+    return allocation;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -414,18 +434,7 @@ function exportDocumentsFromDb(
   const db = openDatabase(saveDir);
   try {
     const selectedSources =
-      sources.length > 0
-        ? sources
-        : listStoredSourceRows(db).map((row) => row.source);
-
-    if (selectedSources.length === 0) {
-      return {
-        schema_version: 1,
-        source: sources.length === 1 ? (sources[0] ?? "combined") : "combined",
-        captured_at: null,
-        items: [],
-      };
-    }
+      sources.length > 0 ? sources : selectStoredSources(db);
 
     const placeholders = selectedSources.map(() => "?").join(", ");
     const rows = db
@@ -447,7 +456,10 @@ function exportDocumentsFromDb(
     const documents = selectedSources
       .map((source) => docsBySource.get(source))
       .filter((document): document is FeedDocument => Boolean(document));
-    const stateByKey = loadItemStateMap(db, selectedSources);
+    const stateByKey =
+      excludeSeen || excludeCompleted
+        ? loadItemStateMap(db, selectedSources)
+        : new Map<string, ItemState>();
 
     const filteredDocuments = documents.map((document) =>
       applyStateFilters(document, stateByKey, {
@@ -470,20 +482,10 @@ function loadAllocationFromDb(
   saveDir: string,
   document: FeedDocument,
 ): FeedAllocation {
-  const sources =
-    document.source === "combined"
-      ? Array.from(
-          new Set(
-            document.items
-              .map((item) => item.source)
-              .filter((source): source is string => Boolean(source)),
-          ),
-        )
-      : [document.source].filter((source): source is string => Boolean(source));
+  const sources = getDocumentSources(document);
   const db = openDatabase(saveDir);
   try {
-    const categoriesByItemKey =
-      sources.length > 0 ? loadItemCategoryMap(db, sources) : new Map();
+    const categoriesByItemKey = loadItemCategoryMap(db, sources);
     const items: FeedAllocation["items"] = {};
     for (const [index, item] of document.items.entries()) {
       if (!item.id) continue;

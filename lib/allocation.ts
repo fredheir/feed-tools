@@ -1,14 +1,14 @@
-import { DEFAULT_SAVE_DIR, loadConfig, getSaveDir } from "./config.ts";
+import { loadConfig, getSaveDir } from "./config.ts";
 import { getDocumentSources } from "./document-sources.ts";
 import { loadAllocationFromDb } from "./sqlite-store.ts";
 import { resolveSelectionList } from "./selection.ts";
-import { assertFeedDocument, isPlainObject } from "./item-shape.ts";
+import { isRecord } from "./coerce.ts";
+import { assertFeedDocument } from "./item-shape.ts";
 import type {
   CategoryAssignment,
   FeedAllocation,
   FeedConfig,
   FeedDocument,
-  FeedItem,
   FeedTab,
 } from "./types.ts";
 
@@ -19,7 +19,7 @@ function createEmptyAllocation(source: string | null = null): FeedAllocation {
 function getAllocationItems(
   allocation: FeedAllocation | null | undefined,
 ): FeedAllocation["items"] {
-  return allocation && isPlainObject(allocation.items)
+  return allocation && isRecord(allocation.items)
     ? (allocation.items as FeedAllocation["items"])
     : {};
 }
@@ -74,15 +74,6 @@ function loadAllocationFromDocument(document: FeedDocument): FeedAllocation {
   return mergeAllocations(document, allocations);
 }
 
-function getItemCategory(
-  allocation: FeedAllocation | null | undefined,
-  item: FeedItem,
-  fallbackCategory = "Other",
-): string {
-  if (!item.id) return fallbackCategory;
-  return getAllocationItems(allocation)[item.id]?.category || fallbackCategory;
-}
-
 function assignCategories(
   document: FeedDocument,
   allocation: FeedAllocation | null | undefined,
@@ -111,21 +102,11 @@ function assignCategories(
   return next;
 }
 
-function hasNewUnclassifiedItems(
-  document: FeedDocument,
-  saveDir: string,
+function isUnclassified(
+  allocation: FeedAllocation,
+  id: string | null,
 ): boolean {
-  const allocation = loadAllocationFromDb(
-    saveDir || DEFAULT_SAVE_DIR,
-    document,
-  );
-  return document.items.some(
-    (item) =>
-      item.capture_count === 1 &&
-      item.last_seen_at === document.captured_at &&
-      Boolean(item.id) &&
-      !allocation?.items?.[item.id as string]?.category,
-  );
+  return !id || !allocation.items[id]?.category;
 }
 
 function groupPickedRowsByCategory(
@@ -139,13 +120,12 @@ function groupPickedRowsByCategory(
 ): FeedTab[] {
   assertFeedDocument(document, "groupPickedRowsByCategory");
   const { fallbackCategory = "Other", preferredCategories = [] } = options;
+  const allocationItems = getAllocationItems(allocation);
   const ids = resolveSelectionList(document, pickSpec);
   const groups = new Map<string, string[]>();
 
   for (const id of ids) {
-    const item = document.items.find((entry) => entry.id === id);
-    if (!item) continue;
-    const category = getItemCategory(allocation, item, fallbackCategory);
+    const category = allocationItems[id]?.category || fallbackCategory;
     const bucket = groups.get(category) || [];
     bucket.push(id);
     groups.set(category, bucket);
@@ -172,7 +152,7 @@ function groupPickedRowsByCategory(
 export {
   assignCategories,
   groupPickedRowsByCategory,
-  hasNewUnclassifiedItems,
+  isUnclassified,
   loadAllocationFromDocument,
   mergeAllocations,
 };

@@ -1,16 +1,19 @@
-import { getSourceManifest, listSourceManifests } from "./manifest.ts";
+import { DEFAULT_CAPTURE_LIMIT } from "../lib/capture-limit.ts";
+import { SOURCE_NAMES } from "../lib/source-metadata.ts";
+import { getSourceManifest } from "./manifest.ts";
 
-export function getExtractionScript(sourceName: string, limit = 12): string {
+export function getExtractionScript(
+  sourceName: string,
+  limit = DEFAULT_CAPTURE_LIMIT,
+): string {
   const manifest = getSourceManifest(sourceName);
   if (!manifest) {
     throw new Error(
       `No CiC extraction script for source "${sourceName}". ` +
-        `Supported: ${listSourceManifests()
-          .map((source) => source.name)
-          .join(", ")}`,
+        `Supported: ${SOURCE_NAMES.join(", ")}`,
     );
   }
-  return manifest.cic.buildExtractionScript(limit);
+  return manifest.buildExtractionScript(limit);
 }
 
 /**
@@ -23,7 +26,7 @@ export function getExtractionScript(sourceName: string, limit = 12): string {
  */
 export function buildDownloadExtractionScript(
   sourceName: string,
-  limit = 12,
+  limit = DEFAULT_CAPTURE_LIMIT,
   filename = `cic-capture-${sourceName}.json`,
   options: {
     itemCountExpression?: string;

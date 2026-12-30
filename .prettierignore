@@ -2,7 +2,5 @@
 chrome-profile-feed*/
 node_modules/
 save/
-tests/fixtures/**/*.html
-tests/fixtures/**/*.txt
 var/
 pnpm-lock.yaml
