@@ -149,45 +149,33 @@ export function buildClassificationPrompt(
   return `ERROR: classification step incomplete. ${categoryLine} Please classify each post below against the config curation preferences and relevance policy, then run feed-classify --category Label:rows with explicit row assignments only.`;
 }
 
-function resolveSelectionToken(
-  document: FeedDocument,
-  token: string,
-): string | null {
-  const value = String(token).trim();
-  if (!value) return null;
-
-  const rows = buildRows(document);
-  if (/^\d+$/.test(value)) {
-    const row = Number.parseInt(value, 10);
-    return rows.find((entry) => entry.row === row)?.item.id || null;
-  }
-
-  return rows.find((entry) => entry.item.id === value)?.item.id || null;
-}
-
 export function resolveSelectionList(
   document: FeedDocument,
   spec: SelectionSpec,
 ): string[] {
   const tokens = normalizeSelectionSpec(spec);
-  const allRows = buildRows(document)
-    .map((entry) => entry.item.id)
+  const allIds = document.items
+    .map((item) => item.id)
     .filter((value): value is string => Boolean(value));
+  const idSet = new Set(allIds);
 
-  if (tokens.length === 1 && tokens[0] === "all") {
-    return allRows;
+  let includeAll = false;
+  const explicit: string[] = [];
+  for (const token of tokens) {
+    if (token.toLowerCase() === "all") {
+      includeAll = true;
+      continue;
+    }
+    const resolved = /^\d+$/.test(token)
+      ? document.items[Number.parseInt(token, 10) - 1]?.id || null
+      : idSet.has(token)
+        ? token
+        : null;
+    if (resolved) explicit.push(resolved);
   }
 
-  const explicit = tokens
-    .filter((value) => value.toLowerCase() !== "all")
-    .map((value) => resolveSelectionToken(document, value))
-    .filter((value): value is string => Boolean(value));
-
-  if (!tokens.some((value) => value.toLowerCase() === "all")) {
-    return explicit;
-  }
+  if (!includeAll) return explicit;
 
   const seen = new Set(explicit);
-  const remaining = allRows.filter((id) => !seen.has(id));
-  return explicit.concat(remaining);
+  return explicit.concat(allIds.filter((id) => !seen.has(id)));
 }
