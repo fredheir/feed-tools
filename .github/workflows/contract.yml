@@ -59,7 +59,7 @@ jobs:
             ${{ steps.tools.outputs.gobin }}/actionlint
       - name: Restore compiled Bash when available
         run: |
-          if [[ -x "$RUNNER_TEMP/contract-bash" ]]; then
+          if [[ -x "$RUNNER_TEMP/contract-bash" ]] && "$RUNNER_TEMP/contract-bash" --noprofile --norc -c ':'; then
             sudo install -m 755 "$RUNNER_TEMP/contract-bash" /usr/local/bin/bash
           fi
       - name: Install canonical Bash runtime
