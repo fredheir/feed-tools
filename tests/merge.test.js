@@ -329,6 +329,76 @@ describe("mergeDocuments", () => {
     const { document: merged } = mergeDocuments(oldDoc, newDoc);
     expect(merged.items).toHaveLength(1);
     expect(merged.items[0].content.text).toBe("updated");
+    expect(merged.items[0].url).toBe(
+      "https://www.facebook.com/alex/posts/pfbid123",
+    );
+    expect(merged.items[0].source_item_id).toBe("posts:pfbid123");
     expect(merged.items[0].capture_count).toBe(2);
+  });
+
+  test("preserves stored fields when a recapture is empty, while letting 0 and false replace them", () => {
+    const oldDoc = {
+      schema_version: 1,
+      source: "x",
+      captured_at: "2026-04-01T00:00:00Z",
+      items: [
+        {
+          id: "x:1",
+          source: "x",
+          source_item_id: "1",
+          index: 1,
+          url: "https://x.com/alice/status/1",
+          author: {
+            handle: "@alice",
+            display_name: "Alice",
+            profile_image_url: "https://example.com/alice.jpg",
+          },
+          content: { text: "Stored text" },
+          stats: { reply: "3", like: "12" },
+          media: [{ src: "https://example.com/photo.jpg" }],
+          thread: { has_thread_line: true, thread_line_height: 80 },
+          first_seen_at: "2026-04-01T00:00:00Z",
+          last_seen_at: "2026-04-01T00:00:00Z",
+          capture_count: 1,
+        },
+      ],
+    };
+    const newDoc = {
+      schema_version: 1,
+      source: "x",
+      captured_at: "2026-04-02T00:00:00Z",
+      items: [
+        {
+          id: "x:1",
+          source: "x",
+          source_item_id: "1",
+          index: 1,
+          url: "",
+          author: {
+            handle: null,
+            display_name: "",
+            profile_image_url: null,
+          },
+          content: { text: "" },
+          stats: { reply: null, like: "" },
+          media: [],
+          thread: { has_thread_line: false, thread_line_height: 0 },
+        },
+      ],
+    };
+
+    const { document: merged } = mergeDocuments(oldDoc, newDoc);
+    expect(merged.items[0]).toMatchObject({
+      url: "https://x.com/alice/status/1",
+      author: {
+        handle: "@alice",
+        display_name: "Alice",
+        profile_image_url: "https://example.com/alice.jpg",
+      },
+      content: { text: "Stored text" },
+      stats: { reply: "3", like: "12" },
+      media: [{ src: "https://example.com/photo.jpg" }],
+      thread: { has_thread_line: false, thread_line_height: 0 },
+    });
   });
 });
