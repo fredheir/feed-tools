@@ -17,10 +17,8 @@ const publicCondition =
   "github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')";
 
 const publicValidationWorkflows = [
-  ["dead-code.yml", "dead-code"],
   ["dependency.yml", "dependency"],
   ["format.yml", "format"],
-  ["lint.yml", "lint"],
   ["tests.yml", "test"],
   ["typecheck.yml", "typecheck"],
   ["slop-scan.yml", "ratchet"],

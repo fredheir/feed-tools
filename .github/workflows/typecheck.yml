@@ -3,10 +3,12 @@ name: typecheck
 on:
   workflow_dispatch:
   pull_request:
-    paths:
+    paths: &paths
+      - "assets/**"
       - "bin/**"
       - "lib/**"
       - "scripts/**"
+      - "skills/**"
       - "sources/**"
       - "tests/**"
       - "*.config.*"
@@ -17,18 +19,7 @@ on:
       - ".github/workflows/typecheck.yml"
   push:
     branches: [main]
-    paths:
-      - "bin/**"
-      - "lib/**"
-      - "scripts/**"
-      - "sources/**"
-      - "tests/**"
-      - "*.config.*"
-      - "justfile"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "tsconfig*.json"
-      - ".github/workflows/typecheck.yml"
+    paths: *paths
 
 permissions:
   contents: read
@@ -89,5 +80,11 @@ jobs:
             echo "$bun_prefix/bin" >> "$GITHUB_PATH"
           fi
           test "$(bun --version)" = "$bun_target"
-      - run: pnpm install --frozen-lockfile
-      - run: scripts/ci/just typecheck
+      - name: Install dependencies
+        id: install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck and lint
+        run: scripts/ci/just lint
+      - name: Check for dead code
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: scripts/ci/just deadcode
