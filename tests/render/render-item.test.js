@@ -199,4 +199,38 @@ describe("renderItemCard", () => {
     expect(html).not.toContain('class="action-link"');
     expect(html).not.toContain('href=""');
   });
+
+  test("moves post media into a quoted post that lacks its own image", () => {
+    const html = renderItemCard({
+      id: "x:3",
+      source: "x",
+      index: 3,
+      url: "https://x.com/a/status/3",
+      author: { handle: "@a" },
+      content: { text: "Quoting a photo post" },
+      stats: {},
+      media: [
+        {
+          media_kind: "image",
+          href: "https://x.com/a/status/3",
+          src: "https://pbs.twimg.com/media/quoted-photo.jpg",
+          alt: "Quoted photo",
+        },
+      ],
+      cards: [
+        {
+          kind: "quoted_post",
+          href: "https://x.com/b/status/9",
+          handle: "@b",
+          text: "Original photo post",
+          image_url: null,
+        },
+      ],
+      thread: {},
+    });
+
+    expect(html).toContain('class="quote-nested-media"');
+    expect(html.match(/quoted-photo\.jpg/g)).toHaveLength(1);
+    expect(html).toContain('<div class="media"></div>');
+  });
 });

@@ -1,4 +1,3 @@
-import { getItemMaskKeys } from "../item.ts";
 import {
   getPlatformIconDataUri,
   getPlatformIconMeta,
@@ -237,45 +236,20 @@ function selectInlineMedia(
   inlineMedia: FeedMedia[];
   inheritedMediaByIndex: Record<number, FeedMedia[]>;
 } {
-  const quoteCardIndex = Array.isArray(itemCards)
-    ? itemCards.findIndex((card) => {
-        const imageHint = card ? card.image_url || card.image_local || "" : "";
-        return (
-          !!card &&
-          card.kind === "quoted_post" &&
-          ((!card.image_local && !card.image_url) ||
-            isProfileishImage(imageHint))
-        );
-      })
-    : -1;
-  const quoteCard = quoteCardIndex >= 0 ? itemCards[quoteCardIndex] : null;
-  const quoteImageHint = quoteCard
-    ? quoteCard.image_url || quoteCard.image_local || ""
-    : "";
-  const quoteConsumesMedia =
-    !!quoteCard &&
-    ((!quoteCard.image_local && !quoteCard.image_url) ||
-      isProfileishImage(quoteImageHint)) &&
-    Array.isArray(mediaItems) &&
-    mediaItems.length > 0;
-
-  const inheritedMediaByIndex: Record<number, FeedMedia[]> = {};
-  let inlineMedia = Array.isArray(mediaItems) ? mediaItems : [];
-  const lastInlineMedia = inlineMedia.at(-1);
-  if (quoteConsumesMedia) {
-    inlineMedia = [];
-    inheritedMediaByIndex[quoteCardIndex] = mediaItems;
-  } else if (quoteCardIndex >= 0 && lastInlineMedia && inlineMedia.length > 1) {
-    inheritedMediaByIndex[quoteCardIndex] = [lastInlineMedia];
-    inlineMedia = inlineMedia.slice(0, -1);
+  const quoteCardIndex = itemCards.findIndex((card) => {
+    const image = card.image_url || card.image_local;
+    return card.kind === "quoted_post" && (!image || isProfileishImage(image));
+  });
+  if (quoteCardIndex < 0 || mediaItems.length === 0) {
+    return { inlineMedia: mediaItems, inheritedMediaByIndex: {} };
   }
-  return { inlineMedia, inheritedMediaByIndex };
+  return {
+    inlineMedia: [],
+    inheritedMediaByIndex: { [quoteCardIndex]: mediaItems },
+  };
 }
 
-function renderItemCard(
-  item: FeedItem,
-  previousItem: FeedItem | null = null,
-): string {
+function renderItemCard(item: FeedItem): string {
   const stats = {
     reply: item.stats?.reply ?? "0",
     share: item.stats?.share ?? "0",
@@ -319,21 +293,10 @@ function renderItemCard(
     itemCards,
     item.media || [],
   );
-  const previousKeys = previousItem
-    ? new Set(getItemMaskKeys(previousItem).map(String))
-    : new Set();
-  const suppressTopBorder =
-    previousKeys.size > 0 &&
-    getItemMaskKeys(item).some((key: string | number) =>
-      previousKeys.has(String(key)),
-    );
   const sourceClass = toSourceClass(item.source);
   const hasVideo = inlineMedia.some((media: FeedMedia) =>
     Boolean(media?.local_video_src || media?.video_src),
   );
-  const cardClass = suppressTopBorder
-    ? `feed-card ${sourceClass} suppress-thread-gap`
-    : `feed-card ${sourceClass}`;
 
   const sourceBadge = `
     <span class="source-badge">
@@ -346,7 +309,7 @@ function renderItemCard(
     : "";
 
   return `
-    <article class="${cardClass}"${hasVideo ? ' data-has-video="true"' : ""}>
+    <article class="feed-card ${sourceClass}"${hasVideo ? ' data-has-video="true"' : ""}>
       <div class="rail">
         <div class="avatar">${avatar}</div>
         ${threadLine}
