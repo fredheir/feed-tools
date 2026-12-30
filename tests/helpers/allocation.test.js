@@ -121,4 +121,52 @@ describe("allocation helpers", () => {
       },
     ]);
   });
+
+  test("groups numeric-string item ids by row and applies fallback category", () => {
+    const document = {
+      schema_version: 1,
+      source: "x",
+      items: [
+        {
+          id: "2",
+          source: "x",
+          author: { handle: "@first" },
+          content: { text: "row 1 has id 2" },
+        },
+        {
+          id: "1",
+          source: "x",
+          author: { handle: "@second" },
+          content: { text: "row 2 has id 1" },
+        },
+        {
+          id: "3",
+          source: "x",
+          author: { handle: "@third" },
+          content: { text: "row 3 unclassified" },
+        },
+      ],
+    };
+    const allocation = {
+      items: {
+        2: { category: "Coding" },
+        1: { category: "ADs" },
+      },
+    };
+
+    expect(
+      groupPickedRowsByCategory(document, allocation, "1,3", {
+        fallbackCategory: "Misc",
+      }),
+    ).toEqual([
+      {
+        label: "Coding",
+        groups: [{ label: "Coding", item_ids: ["2"] }],
+      },
+      {
+        label: "Misc",
+        groups: [{ label: "Misc", item_ids: ["3"] }],
+      },
+    ]);
+  });
 });

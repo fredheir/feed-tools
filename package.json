@@ -9,7 +9,7 @@
   "packageManager": "pnpm@12.27.0",
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
-    "lint": "pnpm run typecheck && eslint .",
+    "lint": "eslint .",
     "format": "biome format --write . && prettier --write \"**/*.{md,yml,yaml}\"",
     "format:check": "biome format . && prettier --check \"**/*.{md,yml,yaml}\"",
     "test": "vitest run",
@@ -21,7 +21,7 @@
     "deadcode": "knip",
     "slop:scan": "slop-scan scan .",
     "slop:lint": "slop-scan scan . --lint",
-    "check": "pnpm run lint && pnpm run format:check && pnpm run test && pnpm run deadcode",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run deadcode",
     "setup:yt-dlp": "uv tool install --force 'yt-dlp[default,curl-cffi]'",
     "setup:ffmpeg": "./bin/feed-setup-ffmpeg"
   },

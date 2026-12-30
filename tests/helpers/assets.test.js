@@ -10,6 +10,15 @@ const tempDirs = [];
 const originalFetch = global.fetch;
 const originalPath = process.env.PATH || "";
 
+function assetResponse(contentType = "image/jpeg") {
+  return new Response(
+    ReadableStream.from([Uint8Array.of(1), Uint8Array.of(2, 3)]),
+    {
+      headers: { "content-type": contentType },
+    },
+  );
+}
+
 function prependFakeBin(commands) {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-bin-"));
   tempDirs.push(binDir);
@@ -39,20 +48,115 @@ afterEach(() => {
 });
 
 describe("downloadDocumentAssets", () => {
+  test("bounds concurrent downloads and drains all jobs before reporting the first error in document order", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    const media = Array.from({ length: 18 }, (_, id) => ({
+      src: `https://example.com/${id}`,
+    }));
+    const last = Promise.withResolvers();
+    let active = 0;
+    let peak = 0;
+    global.fetch = vi.fn(async (url) => {
+      active++;
+      peak = Math.max(peak, active);
+      try {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (url === media[0].src) {
+          await last.promise;
+          throw new Error("first in document");
+        }
+        if (url === media[1].src) throw new Error("second in document");
+        if (url === media.at(-1).src) last.resolve();
+        return assetResponse();
+      } finally {
+        active--;
+      }
+    });
+
+    await expect(
+      downloadDocumentAssets({ items: [{ index: 1, media }] }, assetsDir),
+    ).rejects.toThrow("first in document");
+    expect(peak).toBe(8);
+    expect(global.fetch).toHaveBeenCalledTimes(media.length);
+    expect(fs.readdirSync(assetsDir)).toHaveLength(media.length - 2);
+    expect(media.at(-1)).not.toHaveProperty("local_src");
+  });
+
+  test("releases an unread response if the cache file cannot be opened", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    const cancel = vi.fn();
+    global.fetch = vi.fn(
+      async () => new Response(new ReadableStream({ cancel })),
+    );
+    vi.spyOn(fs.promises, "writeFile").mockRejectedValueOnce(
+      new Error("cannot open"),
+    );
+    const media = [{ src: "https://example.com/item.png" }];
+
+    await expect(
+      downloadDocumentAssets({ items: [{ index: 1, media }] }, assetsDir),
+    ).rejects.toThrow("cannot open");
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(fs.readdirSync(assetsDir)).toEqual([]);
+  });
+
+  test("cancels failed responses without leaving a cached asset", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    const cancel = vi.fn();
+    global.fetch = vi.fn(
+      async () => new Response(new ReadableStream({ cancel }), { status: 503 }),
+    );
+    const document = {
+      items: [{ index: 1, media: [{ src: "https://example.com/photo.png" }] }],
+    };
+
+    await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
+      /503/,
+    );
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(fs.readdirSync(assetsDir)).toEqual([]);
+  });
+
+  test("discards interrupted streams and only reuses completed downloads", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    const document = {
+      items: [{ index: 1, media: [{ src: "https://example.com/photo.png" }] }],
+    };
+    let sent = false;
+    const interrupted = new ReadableStream({
+      pull(controller) {
+        if (sent) throw new Error("interrupted");
+        controller.enqueue(Uint8Array.of(9));
+        sent = true;
+      },
+    });
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(interrupted))
+      .mockResolvedValueOnce(assetResponse("image/png"));
+
+    await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
+      /interrupted/,
+    );
+    expect(fs.readdirSync(assetsDir)).toEqual([]);
+
+    const retry = await downloadDocumentAssets(document, assetsDir);
+    const cached = await downloadDocumentAssets(document, assetsDir);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(cached).toEqual(retry);
+    expect(fs.readFileSync(cached.items[0].media[0].local_src)).toEqual(
+      Buffer.from([1, 2, 3]),
+    );
+  });
+
   test("downloads author, media, and card assets into the assets directory", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/png" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([1, 2, 3]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse("image/png"));
 
     const document = {
       items: [
@@ -93,17 +197,7 @@ describe("downloadDocumentAssets", () => {
     tempDirs.push(assetsDir);
     global.fetch = vi.fn(async (url) => {
       if (String(url).includes("profile")) {
-        return {
-          ok: true,
-          headers: {
-            get(name) {
-              return name === "content-type" ? "image/png" : null;
-            },
-          },
-          async arrayBuffer() {
-            return Uint8Array.from([1, 2, 3]).buffer;
-          },
-        };
+        return assetResponse("image/png");
       }
       throw new Error("offline");
     });
@@ -130,17 +224,7 @@ describe("downloadDocumentAssets", () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
     prependFakeBin(["ffprobe"]);
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse());
 
     const downloadedVideo = hashedAssetPath(
       assetsDir,
@@ -148,15 +232,15 @@ describe("downloadDocumentAssets", () => {
       "https://x.com/example/status/123",
     );
     fs.writeFileSync(downloadedVideo, Uint8Array.from([1, 2, 3]));
-    vi.spyOn(childProcess, "execFileSync").mockImplementation(
-      (command, args) => {
+    const execFileSpy = vi
+      .spyOn(childProcess, "execFileSync")
+      .mockImplementation((command, args) => {
         const joined = [command, ...(args || [])].join(" ");
         if (joined.includes("-show_entries")) {
           return JSON.stringify({ streams: [{ codec_name: "h264" }] });
         }
         throw new Error(`Unexpected command for a cached video: ${command}`);
-      },
-    );
+      });
 
     const document = {
       items: [
@@ -189,29 +273,22 @@ describe("downloadDocumentAssets", () => {
     expect(fs.existsSync(downloadedDocument.items[0].media[0].local_src)).toBe(
       true,
     );
+    expect(execFileSpy.mock.calls.map(([command]) => command)).toEqual([
+      "ffprobe",
+    ]);
   });
 
-  test("redownloads stale yt-dlp partials without a video stream", async () => {
+  test("redownloads a cached file with no video stream", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
     prependFakeBin(["yt-dlp", "ffprobe", "ffmpeg"]);
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse());
 
     const staleAudio = hashedAssetPath(
       assetsDir,
       "video-4",
       "https://www.youtube.com/watch?v=abc123",
-      "f140.m4a",
+      "webm",
     );
     const downloadedVideo = hashedAssetPath(
       assetsDir,
@@ -268,49 +345,82 @@ describe("downloadDocumentAssets", () => {
     );
   });
 
-  test("transcodes unsupported downloaded video codecs for browser playback", async () => {
+  test("ignores interrupted downloads even if they contain a video stream", async () => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    prependFakeBin(["yt-dlp", "ffprobe"]);
+    const url = "https://www.youtube.com/watch?v=interrupted";
+    const document = {
+      items: [{ index: 4, url, media: [{ media_kind: "video" }] }],
+    };
+    const complete = hashedAssetPath(assetsDir, "video-4", url);
+    for (const ext of ["f137.mp4", "mp4.part", "temp.mp4", "ytdl"]) {
+      fs.writeFileSync(hashedAssetPath(assetsDir, "video-4", url, ext), "part");
+    }
+    let finished = false;
+    vi.spyOn(childProcess, "execFileSync").mockImplementation(
+      (command, args) => {
+        if (command === "ffprobe") {
+          expect(args.at(-1)).toBe(complete);
+          return JSON.stringify({ streams: [{ codec_name: "h264" }] });
+        }
+        if (!finished) return "";
+        fs.writeFileSync(complete, "complete");
+        return `${complete}\n`;
+      },
+    );
+
+    await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
+      /yt-dlp did not report/,
+    );
+    finished = true;
+    const downloaded = await downloadDocumentAssets(document, assetsDir);
+    expect(downloaded.items[0].media[0].local_video_src).toBe(complete);
+  });
+
+  test("retries interrupted transcodes and reuses only a completed video", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
     prependFakeBin(["yt-dlp", "ffprobe", "ffmpeg"]);
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse());
 
     const downloadedVideo = hashedAssetPath(
       assetsDir,
       "video-3",
       "https://www.tiktok.com/@demo/video/123",
     );
-    const transcodedVideo = path.join(
+    const interruptedVideo = path.join(
       assetsDir,
       `${path.parse(downloadedVideo).name}-browser.mp4`,
     );
-    fs.writeFileSync(downloadedVideo, Uint8Array.from([1, 2, 3]));
+    fs.writeFileSync(interruptedVideo, "truncated");
+    fs.writeFileSync(downloadedVideo, "original");
 
-    vi.spyOn(childProcess, "execFileSync").mockImplementation(
-      (command, args) => {
+    let attempts = 0;
+    const execFileSpy = vi
+      .spyOn(childProcess, "execFileSync")
+      .mockImplementation((command, args) => {
         const joined = [command, ...(args || [])].join(" ");
         if (joined.includes("after_move:filepath")) {
           return `${downloadedVideo}\n`;
         }
         if (joined.includes("-show_entries")) {
-          return JSON.stringify({ streams: [{ codec_name: "hevc" }] });
+          const codec =
+            fs.readFileSync(args.at(-1), "utf8") === "complete"
+              ? "h264"
+              : "hevc";
+          return JSON.stringify({ streams: [{ codec_name: codec }] });
         }
         if (joined.includes("-c:v libx264")) {
-          fs.writeFileSync(transcodedVideo, Uint8Array.from([7, 8, 9]));
+          if (++attempts === 1) {
+            fs.writeFileSync(args.at(-1), "truncated");
+            throw new Error("timed out");
+          }
+          fs.writeFileSync(args.at(-1), "complete");
           return "";
         }
         return "";
-      },
-    );
+      });
 
     const document = {
       items: [
@@ -331,33 +441,28 @@ describe("downloadDocumentAssets", () => {
       ],
     };
 
-    const downloadedDocument = await downloadDocumentAssets(
-      document,
-      assetsDir,
+    await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
+      /timed out/,
     );
-
-    expect(downloadedDocument.items[0].media[0].local_video_src).toBe(
-      transcodedVideo,
-    );
-    expect(fs.existsSync(transcodedVideo)).toBe(true);
+    expect(fs.readFileSync(downloadedVideo, "utf8")).toBe("original");
+    for (let i = 0; i < 2; i++) {
+      const result = await downloadDocumentAssets(document, assetsDir);
+      const video = result.items[0].media[0].local_video_src;
+      expect(fs.readFileSync(video, "utf8")).toBe("complete");
+    }
+    expect(
+      execFileSpy.mock.calls.filter(([command]) => command === "ffprobe"),
+    ).toHaveLength(3);
+    expect(attempts).toBe(2);
   });
 
   test("downloads direct video sources when media provides a video_src", async () => {
     const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
     tempDirs.push(assetsDir);
     prependFakeBin(["yt-dlp", "ffprobe", "ffmpeg"]);
-    global.fetch = vi.fn(async (url) => ({
-      ok: true,
-      headers: {
-        get(name) {
-          if (name !== "content-type") return null;
-          return String(url).includes(".mp4") ? "video/mp4" : "image/jpeg";
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([7, 8, 9]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async (url) =>
+      assetResponse(String(url).includes(".mp4") ? "video/mp4" : "image/jpeg"),
+    );
     vi.spyOn(childProcess, "execFileSync").mockImplementation(
       (command, args) => {
         const joined = [command, ...(args || [])].join(" ");
@@ -368,6 +473,13 @@ describe("downloadDocumentAssets", () => {
       },
     );
 
+    const fragment = hashedAssetPath(
+      assetsDir,
+      "video-2",
+      "https://example.com/video.mp4",
+      "mp4.part",
+    );
+    fs.writeFileSync(fragment, "partial");
     const document = {
       items: [
         {
@@ -413,21 +525,13 @@ describe("downloadDocumentAssets", () => {
       "https://www.tiktok.com/@demo/video/123",
     );
     fs.writeFileSync(downloadedVideo, Uint8Array.from([1, 2, 3]));
-    vi.spyOn(childProcess, "execFileSync").mockImplementation(() => {
-      return `${downloadedVideo}\n`;
-    });
+    const execFileSpy = vi
+      .spyOn(childProcess, "execFileSync")
+      .mockImplementation(() => {
+        return `${downloadedVideo}\n`;
+      });
 
-    global.fetch = vi.fn(async () => ({
-      ok: true,
-      headers: {
-        get(name) {
-          return name === "content-type" ? "image/jpeg" : null;
-        },
-      },
-      async arrayBuffer() {
-        return Uint8Array.from([4, 5, 6]).buffer;
-      },
-    }));
+    global.fetch = vi.fn(async () => assetResponse());
 
     const document = {
       items: [
@@ -451,5 +555,66 @@ describe("downloadDocumentAssets", () => {
     await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
       /ffprobe is unavailable/,
     );
+    expect(execFileSpy).not.toHaveBeenCalled();
+    expect(fs.existsSync(downloadedVideo)).toBe(true);
+  });
+
+  test.each([
+    [
+      "an inspection error",
+      () => {
+        throw new Error("no video codec in diagnostic");
+      },
+    ],
+    ["an absent stream list", () => "{}"],
+    ["an unidentified stream", () => '{"streams":[{}]}'],
+  ])("preserves a cached video on %s", async (_, probe) => {
+    const assetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-assets-"));
+    tempDirs.push(assetsDir);
+    prependFakeBin(["yt-dlp", "ffprobe"]);
+
+    const downloadedVideo = hashedAssetPath(
+      assetsDir,
+      "video-6",
+      "https://www.tiktok.com/@demo/video/456",
+    );
+    fs.writeFileSync(downloadedVideo, Uint8Array.from([1, 2, 3]));
+    const execFileSpy = vi
+      .spyOn(childProcess, "execFileSync")
+      .mockImplementation((command) => {
+        if (command === "ffprobe") {
+          return probe();
+        }
+        return `${downloadedVideo}\n`;
+      });
+
+    global.fetch = vi.fn(async () => assetResponse());
+
+    const document = {
+      items: [
+        {
+          index: 6,
+          source: "tiktok",
+          url: "https://www.tiktok.com/@demo/video/456",
+          author: {},
+          media: [
+            {
+              src: "https://example.com/cover.jpg",
+              href: "https://www.tiktok.com/@demo/video/456",
+              media_kind: "video",
+            },
+          ],
+          cards: [],
+        },
+      ],
+    };
+
+    await expect(downloadDocumentAssets(document, assetsDir)).rejects.toThrow(
+      /ffprobe failed for/,
+    );
+    expect(execFileSpy.mock.calls.map(([command]) => command)).toEqual([
+      "ffprobe",
+    ]);
+    expect(fs.existsSync(downloadedVideo)).toBe(true);
   });
 });

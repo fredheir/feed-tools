@@ -243,4 +243,62 @@ describe("feed-render", () => {
     expect(html).toContain('src="var/render-shadow.jpg"');
     expect(html).not.toContain(repoRoot.replaceAll("&", "&amp;"));
   });
+
+  test.each([
+    ["1", true, false],
+    ["99", false, false],
+    ["", false, false],
+    ["all", true, true],
+  ] as const)(
+    "renders only selected rows for --pick %j",
+    (pick, first, second) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-render-cli-"));
+      tempDirs.push(dir);
+      const configPath = writeTestConfig(repoRoot);
+      const inputPath = path.join(dir, "feed.json");
+      const outputPath = path.join(dir, "feed.html");
+
+      fs.writeFileSync(
+        inputPath,
+        JSON.stringify({
+          schema_version: 1,
+          source: "x",
+          captured_at: "2026-04-22T10:00:00Z",
+          items: ["2", "200"].map((id, index) => ({
+            id,
+            source: "x",
+            index: index + 1,
+            url: `https://x.com/a/status/${id}`,
+            author: { handle: "@a" },
+            content: { text: `POST_${id}_TEXT` },
+            stats: {},
+            media: [],
+            cards: [],
+            thread: {},
+          })),
+        }),
+      );
+
+      execFileSync(
+        process.execPath,
+        [
+          "./bin/feed-render",
+          inputPath,
+          outputPath,
+          "--pick",
+          pick,
+          "--no-open",
+        ],
+        {
+          cwd: repoRoot,
+          encoding: "utf8",
+          env: withConfigEnv(configPath),
+        },
+      );
+
+      const html = fs.readFileSync(outputPath, "utf8");
+      expect(html.includes("POST_2_TEXT")).toBe(first);
+      expect(html.includes("POST_200_TEXT")).toBe(second);
+    },
+  );
 });
