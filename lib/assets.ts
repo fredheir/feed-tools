@@ -6,6 +6,7 @@ import path from "node:path";
 import type { FeedDocument, FeedItem, FeedMedia } from "./types.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+const MAX_ASSET_DOWNLOADS = 8;
 
 function extFromUrl(url: string): string {
   try {
@@ -392,14 +393,45 @@ async function download(
   if (existing) return path.join(assetsDir, existing);
 
   const response = await fetch(url);
-  if (!response.ok)
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
     throw new Error(`failed to download ${url}: ${response.status}`);
+  }
 
   const ext =
     extFromContentType(response.headers.get("content-type")) || extFromUrl(url);
   const target = path.join(assetsDir, `${prefix}-${hash}${ext}`);
-  await fsPromises.writeFile(target, Buffer.from(await response.arrayBuffer()));
-  return target;
+  // A partial download must never match the cache lookup, even across concurrent captures.
+  const temporary = path.join(assetsDir, `.download-${crypto.randomUUID()}`);
+  try {
+    await fsPromises.writeFile(temporary, response.body, { flag: "wx" });
+    await fsPromises.rename(temporary, target);
+    return target;
+  } catch (error) {
+    await fsPromises.rm(temporary, { force: true });
+    if (!response.bodyUsed) await response.body.cancel();
+    throw error;
+  }
+}
+
+async function runAssetJobs(jobs: Array<() => Promise<void>>): Promise<void> {
+  const pending = jobs.entries();
+  let failure: { index: number; reason: unknown } | undefined;
+
+  async function worker() {
+    for (const [index, run] of pending) {
+      try {
+        await run();
+      } catch (reason) {
+        // Finish every job, then report the first failure in document order.
+        if (!failure || index < failure.index) failure = { index, reason };
+      }
+    }
+  }
+
+  const workers = Math.min(MAX_ASSET_DOWNLOADS, jobs.length);
+  await Promise.all(Array.from({ length: workers }, worker));
+  if (failure) throw failure.reason;
 }
 
 async function downloadDocumentAssets(
@@ -428,10 +460,10 @@ async function downloadDocumentAssets(
     })),
   };
 
-  const jobs: Promise<void>[] = [];
+  const jobs: Array<() => Promise<void>> = [];
   for (const item of clonedDocument.items) {
     if (item.author?.profile_image_url) {
-      jobs.push(
+      jobs.push(() =>
         download(
           item.author.profile_image_url,
           `profile-${item.index}`,
@@ -450,7 +482,7 @@ async function downloadDocumentAssets(
     const mediaItems = Array.isArray(item.media) ? item.media : [];
     for (const [index, media] of mediaItems.entries()) {
       if (media?.media_kind === "video" && media.download_video !== false) {
-        jobs.push(
+        jobs.push(() =>
           Promise.resolve()
             .then(() =>
               downloadMediaVideo(item, media, assetsDir, existingFiles),
@@ -466,7 +498,7 @@ async function downloadDocumentAssets(
         );
       }
       if (media.src) {
-        jobs.push(
+        jobs.push(() =>
           download(
             media.src,
             `media-${item.index}-${index + 1}`,
@@ -486,7 +518,7 @@ async function downloadDocumentAssets(
     const cards = Array.isArray(item.cards) ? item.cards : [];
     for (const [index, card] of cards.entries()) {
       if (card.image_url) {
-        jobs.push(
+        jobs.push(() =>
           download(
             card.image_url,
             `card-${item.index}-${index + 1}`,
@@ -504,11 +536,7 @@ async function downloadDocumentAssets(
       }
     }
   }
-  const results = await Promise.allSettled(jobs);
-  const failed = results.find((result) => result.status === "rejected");
-  if (failed) {
-    throw failed.reason;
-  }
+  await runAssetJobs(jobs);
 
   return clonedDocument;
 }
