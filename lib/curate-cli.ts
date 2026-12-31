@@ -101,11 +101,7 @@ function printRenderContext(config: FeedConfig): string {
   return lines.join("\n");
 }
 
-if (
-  process.argv[2] === "-h" ||
-  process.argv[2] === "--help" ||
-  process.argv.length < 2
-) {
+if (process.argv[2] === "-h" || process.argv[2] === "--help") {
   console.log(
     "Usage: feed-curate [output-json] [--sources name1,name2,...] [--save-dir DIR] [--limit N] [--exclude-seen] [--exclude-completed] [--matches term1,term2,...]",
   );

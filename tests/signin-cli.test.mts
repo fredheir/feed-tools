@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, test } from "vitest";
 
+import { readServerPort } from "./helpers/server-port.mts";
 import { getSigninStatus, launchChrome } from "../lib/signin-service.ts";
 
 const tempDirs: string[] = [];
@@ -121,18 +122,7 @@ server.listen(0, "127.0.0.1", () => {
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `,
     ]);
-    const port = await new Promise<number>((resolve, reject) => {
-      let payload = "";
-      child.stdout.on("data", (chunk) => {
-        payload += String(chunk);
-        const line = payload.split("\n")[0]?.trim();
-        if (line) resolve(Number(line));
-      });
-      child.once("error", reject);
-      child.once("exit", (code) => {
-        if (code) reject(new Error(`probe server exited with ${code}`));
-      });
-    });
+    const port = await readServerPort(child);
 
     try {
       expect(() =>

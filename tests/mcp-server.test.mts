@@ -37,22 +37,9 @@ function callMcpTool(
   args: Record<string, unknown> = {},
   env: NodeJS.ProcessEnv = {},
 ): Record<string, unknown> {
-  const input = `${JSON.stringify({
-    jsonrpc: "2.0",
-    id: 1,
-    method: "tools/call",
-    params: { name, arguments: args },
-  })}\n`;
-
-  const result = spawnSync(process.execPath, ["./bin/feed-mcp"], {
-    cwd: REPO_ROOT,
-    input,
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-  });
-
-  expect(result.status, result.stderr).toBe(0);
-  const response = JSON.parse(result.stdout.trim());
+  const response = dispatchMcpToolCall(name, args, env) as {
+    result: { content: [{ text: string }] };
+  };
   return JSON.parse(response.result.content[0].text);
 }
 

@@ -22,19 +22,16 @@ describe("youtube support", () => {
     const { items } = collectPage(source, {
       cards: [
         {
-          kind: "video",
           url: "https://www.youtube.com/watch?v=ZN4njIQcSR4",
           title: "Prediction Markets: Last Week Tonight with John Oliver (HBO)",
           authorName: "LastWeekTonight",
           authorUrl: "https://www.youtube.com/@LastWeekTonight",
           viewText: "2.3m views",
-          publishedText: "2 days ago",
           durationText: "32:59",
           thumbnailUrl: "https://i.ytimg.com/vi/ZN4njIQcSR4/hq720.jpg",
           profileImageUrl: "https://yt3.googleusercontent.com/channel-avatar",
         },
         {
-          kind: "short",
           url: "https://www.youtube.com/shorts/aIvHf8vsWBM",
           title: "Why Vibe Coding Fails - Ilya Sutskever",
           authorName: null,
@@ -77,7 +74,6 @@ describe("youtube support", () => {
     const { items } = collectPage(source, {
       cards: [
         {
-          kind: "video",
           url: "https://www.youtube.com/watch?v=ZN4njIQcSR4",
           title: "Longform talk",
           authorName: "TED",

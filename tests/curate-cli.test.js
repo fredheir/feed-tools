@@ -2,16 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { execFileSync, spawnSync } from "node:child_process";
 import {
   persistSourceDocument,
   saveAllocationToDb,
 } from "../lib/sqlite-store.ts";
-import {
-  repoRoot,
-  withConfigEnv,
-  writeTestConfig,
-} from "./helpers/cli-config.mts";
+import { runCli, spawnCli, writeTestConfig } from "./helpers/cli-config.mts";
 
 const tempDirs = [];
 
@@ -25,7 +20,7 @@ describe("feed-curate", () => {
   test("exports a sqlite-backed document and prints categorized rows", () => {
     const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
     tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const outputPath = path.join(saveDir, "workset.json");
 
     const document = {
@@ -57,14 +52,10 @@ describe("feed-curate", () => {
       },
     });
 
-    const stdout = execFileSync(
-      process.execPath,
-      ["./bin/feed-curate", outputPath, "--save-dir", saveDir, "--source", "x"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+    const stdout = runCli(
+      "./bin/feed-curate",
+      [outputPath, "--save-dir", saveDir, "--source", "x"],
+      configPath,
     );
 
     expect(JSON.parse(fs.readFileSync(outputPath, "utf8")).items).toHaveLength(
@@ -81,7 +72,7 @@ describe("feed-curate", () => {
   test("prints a classification prompt for uncategorized items", () => {
     const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
     tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const outputPath = path.join(saveDir, "workset.json");
 
     persistSourceDocument(saveDir, {
@@ -103,14 +94,10 @@ describe("feed-curate", () => {
       },
     });
 
-    const result = spawnSync(
-      process.execPath,
-      ["./bin/feed-curate", outputPath, "--save-dir", saveDir, "--source", "x"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+    const result = spawnCli(
+      "./bin/feed-curate",
+      [outputPath, "--save-dir", saveDir, "--source", "x"],
+      configPath,
     );
 
     expect(result.status).toBe(2);
@@ -131,7 +118,7 @@ describe("feed-curate", () => {
   test("filters row output with repeated --matches batteries", () => {
     const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
     tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const outputPath = path.join(saveDir, "workset.json");
 
     const document = {
@@ -170,10 +157,9 @@ describe("feed-curate", () => {
       },
     });
 
-    const stdout = execFileSync(
-      process.execPath,
+    const stdout = runCli(
+      "./bin/feed-curate",
       [
-        "./bin/feed-curate",
         outputPath,
         "--save-dir",
         saveDir,
@@ -182,11 +168,7 @@ describe("feed-curate", () => {
         "--matches",
         "iran,oil,war",
       ],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+      configPath,
     );
 
     expect(stdout).toContain("x:5");
@@ -197,7 +179,7 @@ describe("feed-curate", () => {
   test("applies --limit per source before combining multi-source output", () => {
     const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
     tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const outputPath = path.join(saveDir, "workset.json");
 
     const xDocument = {
@@ -279,10 +261,9 @@ describe("feed-curate", () => {
       },
     });
 
-    execFileSync(
-      process.execPath,
+    runCli(
+      "./bin/feed-curate",
       [
-        "./bin/feed-curate",
         outputPath,
         "--save-dir",
         saveDir,
@@ -291,11 +272,7 @@ describe("feed-curate", () => {
         "--limit",
         "1",
       ],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+      configPath,
     );
 
     const items = JSON.parse(fs.readFileSync(outputPath, "utf8")).items;
@@ -308,7 +285,7 @@ describe("feed-curate", () => {
   test("renumbers --matches output from 1 against the filtered workset", () => {
     const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
     tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const outputPath = path.join(saveDir, "workset.json");
 
     const document = {
@@ -344,10 +321,9 @@ describe("feed-curate", () => {
       },
     });
 
-    const stdout = execFileSync(
-      process.execPath,
+    const stdout = runCli(
+      "./bin/feed-curate",
       [
-        "./bin/feed-curate",
         outputPath,
         "--save-dir",
         saveDir,
@@ -356,11 +332,7 @@ describe("feed-curate", () => {
         "--matches",
         "compiler",
       ],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+      configPath,
     );
 
     const written = JSON.parse(fs.readFileSync(outputPath, "utf8"));
@@ -376,7 +348,7 @@ describe("feed-curate", () => {
   test("applies --limit to --matches stdout while writing all matched items to JSON", () => {
     const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-curate-test-"));
     tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const outputPath = path.join(saveDir, "workset.json");
 
     const xDocument = {
@@ -432,10 +404,9 @@ describe("feed-curate", () => {
       },
     });
 
-    const stdout = execFileSync(
-      process.execPath,
+    const stdout = runCli(
+      "./bin/feed-curate",
       [
-        "./bin/feed-curate",
         outputPath,
         "--save-dir",
         saveDir,
@@ -446,11 +417,7 @@ describe("feed-curate", () => {
         "--limit",
         "1",
       ],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+      configPath,
     );
 
     const written = JSON.parse(fs.readFileSync(outputPath, "utf8"));

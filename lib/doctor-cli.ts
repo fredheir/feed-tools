@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { parseCaptureLimit } from "./capture-limit.ts";
+import { requireArgValue } from "./cli-args.ts";
 import {
   DEFAULT_CDP_PORTS,
   type CheckResult,
@@ -41,15 +43,9 @@ function parseArgs(argv: string[]): {
       continue;
     }
     if (arg === "--cdp") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("--")) {
-        throw new Error("Missing value for --cdp");
-      }
-      const port = Number.parseInt(value, 10);
-      if (Number.isNaN(port)) {
-        throw new Error(`Invalid --cdp port: ${value}`);
-      }
-      cdpPorts.push(port);
+      cdpPorts.push(
+        parseCaptureLimit(requireArgValue(argv, index, arg), "--cdp port"),
+      );
       index += 1;
       continue;
     }

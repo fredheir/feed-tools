@@ -3,7 +3,7 @@ import { applyMask } from "../lib/mask.ts";
 
 describe("applyMask", () => {
   test("rejects documents without an items array", () => {
-    expect(() => applyMask(null, { item_ids: ["x:1"] })).toThrow(
+    expect(() => applyMask(null, { tabs: [] })).toThrow(
       "Expected standardized feed document with .items array",
     );
   });
@@ -12,8 +12,8 @@ describe("applyMask", () => {
     const doc = { items: [{ id: "x:3" }] };
     expect(applyMask(doc, { summary: "Highlights" }).items).toEqual(doc.items);
     for (const mask of [
-      { item_ids: [] },
-      { item_ids: ["unknown"] },
+      { tabs: [{ groups: [{ item_ids: [] }] }] },
+      { tabs: [{ groups: [{ item_ids: ["unknown"] }] }] },
       { tabs: [] },
     ]) {
       expect(applyMask(doc, mask).items).toEqual([]);
@@ -31,7 +31,9 @@ describe("applyMask", () => {
       ],
     };
 
-    const masked = applyMask(doc, { item_ids: ["x:2"] });
+    const masked = applyMask(doc, {
+      tabs: [{ groups: [{ item_ids: ["x:2"] }] }],
+    });
     expect(masked.items).toHaveLength(1);
     expect(masked.items[0].id).toBe("x:2");
   });
@@ -63,30 +65,6 @@ describe("applyMask", () => {
     expect(masked.mask.tabs[0]).not.toHaveProperty("item_ids");
     expect(masked.items).toHaveLength(1);
     expect(masked.items[0].id).toBe("x:2");
-  });
-
-  test("normalizes legacy tab-level item_ids at the mask boundary", () => {
-    const doc = {
-      schema_version: 1,
-      source: "x",
-      captured_at: "2026-04-01T00:00:00Z",
-      items: [
-        { id: "x:1", source_item_id: "1", index: 1, url: "a" },
-        { id: "x:2", source_item_id: "2", index: 2, url: "b" },
-      ],
-    };
-
-    const masked = applyMask(doc, {
-      tabs: [{ label: "Coding", item_ids: ["x:2"] }],
-    });
-
-    expect(masked.mask.tabs).toEqual([
-      {
-        label: "Coding",
-        groups: [{ item_ids: ["x:2"] }],
-      },
-    ]);
-    expect(masked.items.map((item) => item.id)).toEqual(["x:2"]);
   });
 
   test("expands direct item selection to include the whole connected thread", () => {
@@ -122,10 +100,16 @@ describe("applyMask", () => {
       ],
     };
 
-    const masked = applyMask(doc, { item_ids: ["x:2"] });
+    const masked = applyMask(doc, {
+      tabs: [{ groups: [{ item_ids: ["x:2"] }] }],
+    });
 
     expect(masked.items.map((item) => item.id)).toEqual(["x:1", "x:2", "x:3"]);
-    expect(masked.mask.item_ids).toEqual(["x:1", "x:2", "x:3"]);
+    expect(masked.mask.tabs[0].groups[0].item_ids).toEqual([
+      "x:1",
+      "x:2",
+      "x:3",
+    ]);
   });
 
   test("expands grouped tab selections to include the whole connected thread", () => {
@@ -156,7 +140,7 @@ describe("applyMask", () => {
       tabs: [
         {
           label: "Politics",
-          item_ids: ["x:1"],
+          groups: [{ item_ids: ["x:1"] }],
         },
       ],
     });
@@ -206,10 +190,12 @@ describe("applyMask", () => {
       ],
     };
 
-    const masked = applyMask(doc, { item_ids: ["x:1"] });
+    const masked = applyMask(doc, {
+      tabs: [{ groups: [{ item_ids: ["x:1"] }] }],
+    });
 
     expect(masked.items.map((item) => item.id)).toEqual(["x:1", "x:2"]);
-    expect(masked.mask.item_ids).toEqual(["x:1", "x:2"]);
+    expect(masked.mask.tabs[0].groups[0].item_ids).toEqual(["x:1", "x:2"]);
   });
 
   test("skips ambiguous index fallback links when duplicate indices exist within a source", () => {
@@ -244,10 +230,12 @@ describe("applyMask", () => {
       ],
     };
 
-    const masked = applyMask(doc, { item_ids: ["x:new"] });
+    const masked = applyMask(doc, {
+      tabs: [{ groups: [{ item_ids: ["x:new"] }] }],
+    });
 
     expect(masked.items.map((item) => item.id)).toEqual(["x:new"]);
-    expect(masked.mask.item_ids).toEqual(["x:new"]);
+    expect(masked.mask.tabs[0].groups[0].item_ids).toEqual(["x:new"]);
   });
 
   test("preserves explicit selection order across sources when expanding masks", () => {
@@ -304,24 +292,6 @@ describe("applyMask", () => {
       "x:1",
       "facebook:1",
     ]);
-  });
-
-  test("rejects masks that mix top-level item_ids and tabs", () => {
-    const doc = {
-      schema_version: 1,
-      source: "x",
-      captured_at: "2026-04-01T00:00:00Z",
-      items: [{ id: "x:1", source: "x", index: 1, url: "a", thread: {} }],
-    };
-
-    expect(() =>
-      applyMask(doc, {
-        item_ids: ["x:1"],
-        tabs: [
-          { label: "Coding", groups: [{ label: "Coding", item_ids: ["x:1"] }] },
-        ],
-      }),
-    ).toThrow("FeedMask cannot contain both item_ids and tabs");
   });
 
   test("expands grouped selections using index-based thread links in the stored order", () => {
@@ -403,7 +373,11 @@ describe("applyMask", () => {
     };
 
     const masked = applyMask(doc, {
-      item_ids: ["x:t2-child", "x:t1-child", "x:t2-root"],
+      tabs: [
+        {
+          groups: [{ item_ids: ["x:t2-child", "x:t1-child", "x:t2-root"] }],
+        },
+      ],
     });
 
     expect(masked.items.map((item) => item.id)).toEqual([
@@ -412,7 +386,7 @@ describe("applyMask", () => {
       "x:t1-root",
       "x:t1-child",
     ]);
-    expect(masked.mask.item_ids).toEqual([
+    expect(masked.mask.tabs[0].groups[0].item_ids).toEqual([
       "x:t2-root",
       "x:t2-child",
       "x:t1-root",

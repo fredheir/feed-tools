@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
   repoRoot,
-  withConfigEnv,
+  runCli,
+  spawnCli,
   writeTestConfig,
 } from "./helpers/cli-config.mts";
 
@@ -26,17 +26,13 @@ describe("feed-render", () => {
   test("prints a friendly error when the input document is missing", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-render-cli-"));
     tempDirs.push(dir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const inputPath = path.join(dir, "missing.json");
 
-    const result = spawnSync(
-      process.execPath,
-      ["./bin/feed-render", inputPath, "--no-open"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+    const result = spawnCli(
+      "./bin/feed-render",
+      [inputPath, "--no-open"],
+      configPath,
     );
 
     expect(result.status).toBe(1);
@@ -48,7 +44,7 @@ describe("feed-render", () => {
   test("ignores an adjacent mask file when rendering", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-render-cli-"));
     tempDirs.push(dir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const inputPath = path.join(dir, "feed.json");
     const maskPath = path.join(dir, "feed.mask.json");
     const outputPath = path.join(dir, "feed.html");
@@ -67,7 +63,7 @@ describe("feed-render", () => {
               index: 1,
               url: "https://x.com/a/status/1",
               author: { handle: "@a" },
-              content: { text: "A" },
+              content: { text: "POST_A_TEXT" },
               stats: {},
               media: [],
               cards: [],
@@ -79,7 +75,7 @@ describe("feed-render", () => {
               index: 2,
               url: "https://x.com/a/status/2",
               author: { handle: "@b" },
-              content: { text: "B" },
+              content: { text: "POST_B_TEXT" },
               stats: {},
               media: [],
               cards: [],
@@ -107,26 +103,22 @@ describe("feed-render", () => {
       ),
     );
 
-    execFileSync(
-      process.execPath,
-      ["./bin/feed-render", inputPath, outputPath, "--no-open"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+    runCli(
+      "./bin/feed-render",
+      [inputPath, outputPath, "--no-open"],
+      configPath,
     );
 
     const html = fs.readFileSync(outputPath, "utf8");
     expect(html).not.toContain("Coding");
-    expect(html).toContain("A");
-    expect(html).toContain("B");
+    expect(html).toContain("POST_A_TEXT");
+    expect(html).toContain("POST_B_TEXT");
   });
 
   test("falls back to remote media when referenced local assets are missing", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-render-cli-"));
     tempDirs.push(dir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const inputPath = path.join(dir, "feed.json");
     const outputPath = path.join(dir, "feed.html");
 
@@ -168,14 +160,10 @@ describe("feed-render", () => {
       ),
     );
 
-    execFileSync(
-      process.execPath,
-      ["./bin/feed-render", inputPath, outputPath, "--no-open"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+    runCli(
+      "./bin/feed-render",
+      [inputPath, outputPath, "--no-open"],
+      configPath,
     );
 
     const html = fs.readFileSync(outputPath, "utf8");
@@ -187,7 +175,7 @@ describe("feed-render", () => {
   test("prefers sibling export assets over repo-shadowed relative paths", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-render-cli-"));
     tempDirs.push(dir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const inputPath = path.join(dir, "feed.json");
     const outputPath = path.join(dir, "feed.html");
     const siblingAssetDir = path.join(dir, "var");
@@ -229,14 +217,10 @@ describe("feed-render", () => {
       ),
     );
 
-    execFileSync(
-      process.execPath,
-      ["./bin/feed-render", inputPath, outputPath, "--no-open"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+    runCli(
+      "./bin/feed-render",
+      [inputPath, outputPath, "--no-open"],
+      configPath,
     );
 
     const html = fs.readFileSync(outputPath, "utf8");
@@ -254,7 +238,7 @@ describe("feed-render", () => {
     (pick, first, second) => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-render-cli-"));
       tempDirs.push(dir);
-      const configPath = writeTestConfig(repoRoot);
+      const configPath = writeTestConfig();
       const inputPath = path.join(dir, "feed.json");
       const outputPath = path.join(dir, "feed.html");
 
@@ -279,21 +263,10 @@ describe("feed-render", () => {
         }),
       );
 
-      execFileSync(
-        process.execPath,
-        [
-          "./bin/feed-render",
-          inputPath,
-          outputPath,
-          "--pick",
-          pick,
-          "--no-open",
-        ],
-        {
-          cwd: repoRoot,
-          encoding: "utf8",
-          env: withConfigEnv(configPath),
-        },
+      runCli(
+        "./bin/feed-render",
+        [inputPath, outputPath, "--pick", pick, "--no-open"],
+        configPath,
       );
 
       const html = fs.readFileSync(outputPath, "utf8");

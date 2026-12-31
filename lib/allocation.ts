@@ -112,7 +112,7 @@ function isUnclassified(
 function groupPickedRowsByCategory(
   document: FeedDocument,
   allocation: FeedAllocation | null | undefined,
-  pickSpec: string | string[],
+  pickSpec: string,
   options: {
     fallbackCategory?: string;
     preferredCategories?: string[];

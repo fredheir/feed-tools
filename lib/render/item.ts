@@ -1,3 +1,4 @@
+import { parseItemLink } from "../item-shape.ts";
 import {
   getPlatformIconDataUri,
   getPlatformIconMeta,
@@ -34,10 +35,8 @@ function renderAction(
   icon: string,
   label: string,
   value: FeedStatValue,
-  extraClass = "",
 ): string {
-  const className = extraClass ? `action-pill ${extraClass}` : "action-pill";
-  return `<span class="${className}"><span class="action-icon" aria-hidden="true">${icon}</span><span class="action-label">${escapeHtml(label)}</span><span class="action-value">${escapeHtml(value ?? "0")}</span></span>`;
+  return `<span class="action-pill"><span class="action-icon" aria-hidden="true">${icon}</span><span class="action-label">${escapeHtml(label)}</span><span class="action-value">${escapeHtml(value ?? "0")}</span></span>`;
 }
 
 function isProfileishImage(value: string | null | undefined): boolean {
@@ -63,25 +62,6 @@ function inferVideoType(value: string | null | undefined): string {
   return "video/mp4";
 }
 
-function extractYouTubeVideoId(
-  value: string | null | undefined,
-): string | null {
-  if (!value) return null;
-  try {
-    const parsed = new URL(value, "https://www.youtube.com");
-    if (parsed.hostname === "youtu.be") {
-      return parsed.pathname.replace(/^\/+/, "").split("/")[0] || null;
-    }
-    const watchId = parsed.searchParams.get("v");
-    if (watchId) return watchId;
-    const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)/);
-    if (shortsMatch) return shortsMatch[1] || null;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 function compactUrl(value: string | null | undefined): string {
   if (!value) return "";
   return String(value)
@@ -89,8 +69,7 @@ function compactUrl(value: string | null | undefined): string {
     .replace(/\/$/, "");
 }
 
-function formatHandle(value: string | null | undefined): string {
-  if (!value) return "Unknown";
+function formatHandle(value: string): string {
   return value.startsWith("@") ? value : `@${value}`;
 }
 
@@ -130,7 +109,10 @@ function renderMedia(items: FeedMedia[], sourceName = ""): string {
         `;
       }
       if (String(sourceName || item.source || "").toLowerCase() === "youtube") {
-        const youtubeId = extractYouTubeVideoId(item.href || item.src || null);
+        const youtubeId = parseItemLink(
+          "youtube",
+          item.href || item.src,
+        )?.sourceItemId;
         if (youtubeId) {
           const embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?rel=0&modestbranding=1&playsinline=1`;
           const openLink = item.href
@@ -180,9 +162,7 @@ function renderPreviewCards(
     .map((card: FeedCard, index: number) => {
       const image = card.image_local || card.image_url || null;
       const imageSourceHint = card.image_url || image || "";
-      const inheritedMedia = Array.isArray(inheritedMediaByIndex[index])
-        ? inheritedMediaByIndex[index]
-        : [];
+      const inheritedMedia = inheritedMediaByIndex[index] ?? [];
       const imageHtml =
         image && !isProfileishImage(imageSourceHint)
           ? `<div class="preview-image"><img src="${escapeHtml(image)}" alt="" loading="lazy" /></div>`

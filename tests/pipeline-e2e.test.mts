@@ -5,12 +5,7 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { persistSourceDocument } from "../lib/sqlite-store.ts";
 import type { FeedDocument } from "../lib/types.ts";
-import {
-  repoRoot,
-  runCli,
-  spawnCli,
-  writeTestConfig,
-} from "./helpers/cli-config.mts";
+import { runCli, spawnCli, writeTestConfig } from "./helpers/cli-config.mts";
 
 const tempDirs: string[] = [];
 
@@ -29,13 +24,12 @@ describe("pipeline e2e", () => {
     const worksetPath = path.join(dir, "workset.json");
     const htmlPath = path.join(dir, "feed.html");
     const capturePath = path.join(dir, "capture.json");
-    const configPath = writeTestConfig(repoRoot, {
+    const configPath = writeTestConfig({
       user_preferences: {
         sources: [
           {
             name: "x",
             enabled: true,
-            default: true,
             capture: {
               save_dir: saveDir,
               assets_dir: path.join(dir, "assets"),
@@ -151,13 +145,12 @@ describe("pipeline e2e", () => {
 
     const saveDir = path.join(dir, "save");
     const capturePath = path.join(dir, "capture.json");
-    const configPath = writeTestConfig(repoRoot, {
+    const configPath = writeTestConfig({
       user_preferences: {
         sources: [
           {
             name: "x",
             enabled: true,
-            default: true,
             capture: {
               save_dir: saveDir,
               assets_dir: path.join(dir, "assets"),
@@ -208,13 +201,12 @@ describe("pipeline e2e", () => {
     fs.writeFileSync(posterPath, "poster");
     fs.writeFileSync(videoPath, "video");
 
-    const configPath = writeTestConfig(repoRoot, {
+    const configPath = writeTestConfig({
       user_preferences: {
         sources: [
           {
             name: "youtube",
             enabled: true,
-            default: true,
             capture: {
               save_dir: saveDir,
               assets_dir: assetDir,

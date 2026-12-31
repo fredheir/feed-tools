@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { waitForChromeCdp } from "./browser-launch-service.ts";
+import { parseCaptureLimit } from "./capture-limit.ts";
+import { requireArgValue } from "./cli-args.ts";
 import {
   closeChrome,
   DEFAULT_CDP_PORT,
@@ -6,7 +9,6 @@ import {
   DEFAULT_TIMEOUT_MS,
   launchChrome,
   runSigninWait,
-  waitForCdp,
 } from "./signin-service.ts";
 import { SOURCE_NAMES, SOURCE_NAME_SET } from "./source-metadata.ts";
 import type { FeedSourceName } from "./types.ts";
@@ -30,14 +32,6 @@ function usage(): never {
   process.exit(0);
 }
 
-function parsePositiveInteger(value: string, label: string): number {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new Error(`Invalid ${label}: ${value}`);
-  }
-  return parsed;
-}
-
 function parseArgs(argv: string[]): ParsedArgs {
   const sources: FeedSourceName[] = [];
   let cdpPort = DEFAULT_CDP_PORT;
@@ -49,27 +43,21 @@ function parseArgs(argv: string[]): ParsedArgs {
     if (!arg) continue;
     if (arg === "-h" || arg === "--help") usage();
     if (arg === "--cdp") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("--"))
-        throw new Error("Missing value for --cdp");
+      const value = requireArgValue(argv, index, arg);
       if (!/^\d+$/.test(value)) throw new Error(`Invalid --cdp port: ${value}`);
       cdpPort = value;
       index += 1;
       continue;
     }
     if (arg === "--interval") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("--"))
-        throw new Error("Missing value for --interval");
-      intervalMs = parsePositiveInteger(value, "--interval") * 1000;
+      const value = requireArgValue(argv, index, arg);
+      intervalMs = parseCaptureLimit(value, "--interval") * 1000;
       index += 1;
       continue;
     }
     if (arg === "--timeout") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("--"))
-        throw new Error("Missing value for --timeout");
-      timeoutMs = parsePositiveInteger(value, "--timeout") * 60_000;
+      const value = requireArgValue(argv, index, arg);
+      timeoutMs = parseCaptureLimit(value, "--timeout") * 60_000;
       index += 1;
       continue;
     }
@@ -103,7 +91,7 @@ export async function main(): Promise<void> {
   );
   console.log(`Profile: ${child.profileDir}`);
   try {
-    await waitForCdp(args.cdpPort, child);
+    await waitForChromeCdp(child, args.cdpPort, child.logPath);
     console.log(
       "Sign in in the opened browser window. Waiting for auth cookies...",
     );

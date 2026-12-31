@@ -3,7 +3,7 @@ name: slop-scan
 on:
   workflow_dispatch:
   pull_request:
-    paths:
+    paths: &paths
       - "bin/**"
       - "lib/**"
       - "scripts/**"
@@ -12,22 +12,11 @@ on:
       - "*.config.*"
       - "package.json"
       - "pnpm-lock.yaml"
-      - "slop-scan.config.json"
       - ".github/workflows/slop-scan.yml"
   push:
     branches:
       - main
-    paths:
-      - "bin/**"
-      - "lib/**"
-      - "scripts/**"
-      - "sources/**"
-      - "tests/**"
-      - "*.config.*"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "slop-scan.config.json"
-      - ".github/workflows/slop-scan.yml"
+    paths: *paths
 
 permissions:
   contents: read
@@ -101,24 +90,9 @@ jobs:
           test "$(bun --version)" = "$bun_target"
       - run: pnpm install --frozen-lockfile --ignore-scripts
         working-directory: head
-      - name: Detect ratchet bootstrap state
-        id: bootstrap
-        run: |
-          if [ -f base/slop-scan.config.json ]; then
-            echo "has_base_config=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_base_config=false" >> "$GITHUB_OUTPUT"
-          fi
       - name: Delta scan (fail on added or worsened slop)
-        if: steps.bootstrap.outputs.has_base_config == 'true'
         working-directory: head
         run: bun node_modules/slop-scan/src/cli.ts delta --base ../base --head . --fail-on added,worsened
-      - name: Head scan only (base branch predates slop bootstrap)
-        if: steps.bootstrap.outputs.has_base_config != 'true'
-        working-directory: head
-        run: |
-          echo "Base branch does not contain slop-scan config yet; running informational head scan only."
-          bun node_modules/slop-scan/src/cli.ts scan . --lint
 
   baseline:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'

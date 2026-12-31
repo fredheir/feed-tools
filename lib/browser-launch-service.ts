@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 
 import { createBrowserSession } from "./browser.ts";
@@ -64,6 +65,43 @@ function openUrls(cdp: string, urls: string[] | undefined): void {
   }
 }
 
+export async function waitForChromeCdp(
+  child: ChildProcess,
+  cdpPort: string,
+  logPath: string,
+): Promise<ReturnType<typeof getBrowserStatus>> {
+  let childError: Error | null = null;
+  child.once("error", (error) => {
+    childError = error;
+  });
+
+  const deadline = Date.now() + CDP_PROBE_TIMEOUT_MS;
+  let detail = "CDP did not respond";
+  while (Date.now() < deadline) {
+    const status = getBrowserStatus(cdpPort);
+    if (status.ok) {
+      try {
+        assertSupportedChromeVersion(status.browser || "unknown");
+      } catch (error) {
+        child.kill("SIGTERM");
+        throw error;
+      }
+      return status;
+    }
+    detail = status.detail;
+    if (childError) throw childError;
+    if (child.exitCode !== null) {
+      throw new Error(`Chrome exited before CDP was ready; see ${logPath}`);
+    }
+    await sleepMilliseconds(500);
+  }
+
+  child.kill("SIGTERM");
+  throw new Error(
+    `Chrome did not expose CDP on port ${cdpPort}: ${detail}; see ${logPath}`,
+  );
+}
+
 export async function startBrowser(
   options: BrowserStartOptions = {},
 ): Promise<BrowserStartResult> {
@@ -119,53 +157,17 @@ export async function startBrowser(
     urls: options.urls || [],
     detached: true,
   });
-  let childError: Error | null = null;
-  child.once("error", (error) => {
-    childError = error;
-  });
-
-  const deadline = Date.now() + CDP_PROBE_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const status = getBrowserStatus(launchCdp);
-    if (status.ok) {
-      try {
-        assertSupportedChromeVersion(status.browser || "unknown");
-      } catch (error) {
-        child.kill("SIGTERM");
-        throw error;
-      }
-      child.unref();
-      return {
-        ok: true,
-        cdp: launchCdp,
-        profileDir,
-        chromeBin,
-        logPath,
-        launched: true,
-        ...(child.pid !== undefined && { pid: child.pid }),
-        version: status.browser,
-        detail: `Chrome launched on CDP port ${cdp}.`,
-      };
-    }
-    if (childError) {
-      throw childError;
-    }
-    if (child.exitCode !== null) {
-      throw new Error(`Chrome exited before CDP was ready; see ${logPath}`);
-    }
-    await sleepMilliseconds(500);
-  }
-
-  try {
-    if (child.pid) process.kill(child.pid, "SIGTERM");
-  } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      !("code" in error) ||
-      error.code !== "ESRCH"
-    ) {
-      throw error;
-    }
-  }
-  throw new Error(`Chrome did not expose CDP on port ${cdp}; see ${logPath}`);
+  const status = await waitForChromeCdp(child, launchCdp, logPath);
+  child.unref();
+  return {
+    ok: true,
+    cdp: launchCdp,
+    profileDir,
+    chromeBin,
+    logPath,
+    launched: true,
+    ...(child.pid !== undefined && { pid: child.pid }),
+    version: status.browser,
+    detail: `Chrome launched on CDP port ${cdp}.`,
+  };
 }

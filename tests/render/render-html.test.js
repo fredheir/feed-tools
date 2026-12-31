@@ -117,36 +117,6 @@ describe("renderDocument", () => {
     expect(html).toContain("Ad post");
   });
 
-  test("renders legacy tab masks that use tab-level item_ids", () => {
-    const html = renderDocument({
-      schema_version: 1,
-      source: "combined",
-      captured_at: "2026-04-01T00:00:00Z",
-      items: [
-        {
-          id: "x:1",
-          source: "x",
-          index: 1,
-          url: "https://x.com/a/status/1",
-          author: { handle: "@a" },
-          content: { text: "Legacy tab item" },
-          stats: {},
-          media: [],
-          cards: [],
-          thread: {},
-        },
-      ],
-      mask: {
-        tabbed: true,
-        tabs: [{ label: "Coding", item_ids: ["x:1"] }],
-      },
-    });
-
-    expect(html).toContain("Legacy tab item");
-    expect(html).toContain('class="tab-panel tab-panel-0"');
-    expect(html).toContain('class="group-block"');
-  });
-
   test.each([
     ["url-linked", { child_candidate_url: "https://x.com/a/status/2" }],
     ["index-linked", { child_candidate_index: 2 }],

@@ -264,44 +264,51 @@ function createBrowserSession(
     run(["reload"]);
   }
 
-  function ensureTab(urlPrefix: string | string[], openUrl: string): string {
-    const prefixes = normalizeUrlPrefixes(urlPrefix);
-
-    function matchesPrefix(url: string): boolean {
-      return prefixes.some((prefix) => String(url || "").startsWith(prefix));
-    }
-
-    function pollCurrentUrl(timeoutMs = 5000): string {
+  function ensureMatchingTab(
+    matches: (url: string) => boolean,
+    openUrl: string,
+    label: string,
+  ): string {
+    function pollCurrentUrl(timeoutMs: number): string {
       const deadline = Date.now() + timeoutMs;
       let currentUrl = "";
       while (Date.now() <= deadline) {
         currentUrl = getCurrentUrl();
-        if (matchesPrefix(currentUrl)) return currentUrl;
+        if (matches(currentUrl)) return currentUrl;
         sleepMilliseconds(250);
       }
       return currentUrl;
     }
 
     let currentUrl = getCurrentUrl();
-    if (matchesPrefix(currentUrl)) return currentUrl;
+    if (matches(currentUrl)) return currentUrl;
 
     const existingTab = listTabs().find(
-      (tab) => typeof tab.url === "string" && matchesPrefix(tab.url),
+      (tab) => typeof tab.url === "string" && matches(tab.url),
     );
     if (existingTab) {
       switchToTab(existingTab.index);
       currentUrl = pollCurrentUrl(5000);
-      if (matchesPrefix(currentUrl)) return currentUrl;
+      if (matches(currentUrl)) return currentUrl;
     }
 
     openNewTab(openUrl);
     currentUrl = pollCurrentUrl(10000);
-    if (!matchesPrefix(currentUrl)) {
+    if (!matches(currentUrl)) {
       throw new Error(
-        `Could not activate tab for ${prefixes.join(", ")}. Current tab: ${currentUrl}`,
+        `Could not activate tab for ${label}. Current tab: ${currentUrl}`,
       );
     }
     return currentUrl;
+  }
+
+  function ensureTab(urlPrefix: string | string[], openUrl: string): string {
+    const prefixes = normalizeUrlPrefixes(urlPrefix);
+    return ensureMatchingTab(
+      (url) => prefixes.some((prefix) => String(url || "").startsWith(prefix)),
+      openUrl,
+      prefixes.join(", "),
+    );
   }
 
   function ensureUrl(url: string): string {
@@ -309,43 +316,11 @@ function createBrowserSession(
     if (!targetUrl) {
       throw new Error(`Invalid browser URL: ${url}`);
     }
-    const expectedUrl = targetUrl;
-
-    function isTargetUrl(value: string): boolean {
-      return browserUrlMatchesTarget(value, expectedUrl);
-    }
-
-    function pollCurrentUrl(timeoutMs = 5000): string {
-      const deadline = Date.now() + timeoutMs;
-      let currentUrl = "";
-      while (Date.now() <= deadline) {
-        currentUrl = getCurrentUrl();
-        if (isTargetUrl(currentUrl)) return currentUrl;
-        sleepMilliseconds(250);
-      }
-      return currentUrl;
-    }
-
-    let currentUrl = getCurrentUrl();
-    if (isTargetUrl(currentUrl)) return currentUrl;
-
-    const existingTab = listTabs().find(
-      (tab) => typeof tab.url === "string" && isTargetUrl(tab.url),
+    return ensureMatchingTab(
+      (value) => browserUrlMatchesTarget(value, targetUrl),
+      targetUrl,
+      targetUrl,
     );
-    if (existingTab) {
-      switchToTab(existingTab.index);
-      currentUrl = pollCurrentUrl(5000);
-      if (isTargetUrl(currentUrl)) return currentUrl;
-    }
-
-    openNewTab(targetUrl);
-    currentUrl = pollCurrentUrl(10000);
-    if (!isTargetUrl(currentUrl)) {
-      throw new Error(
-        `Could not activate tab for ${targetUrl}. Current tab: ${currentUrl}`,
-      );
-    }
-    return currentUrl;
   }
 
   function evalJson<T = unknown>(script: string): T {

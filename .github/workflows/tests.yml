@@ -3,7 +3,7 @@ name: tests
 on:
   workflow_dispatch:
   pull_request:
-    paths:
+    paths: &paths
       - "assets/**"
       - "bin/**"
       - "lib/**"
@@ -15,24 +15,10 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "tsconfig*.json"
-      - "vitest.config.mts"
       - ".github/workflows/tests.yml"
   push:
     branches: [main]
-    paths:
-      - "assets/**"
-      - "bin/**"
-      - "lib/**"
-      - "scripts/**"
-      - "sources/**"
-      - "tests/**"
-      - "*.config.*"
-      - "justfile"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "tsconfig*.json"
-      - "vitest.config.mts"
-      - ".github/workflows/tests.yml"
+    paths: *paths
 
 permissions:
   contents: read

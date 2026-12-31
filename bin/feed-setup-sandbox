@@ -6,11 +6,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import packageManifest from "../package.json" with { type: "json" };
-import { getCdpVersionUrls, probeCdpEndpoint } from "../lib/browser.ts";
-import {
-  assertChromeBinaryVersion,
-  spawnChrome,
-} from "../lib/chrome-runtime.ts";
+import { startBrowser } from "../lib/browser-launch-service.ts";
+import { probeCdpEndpoint } from "../lib/browser.ts";
+import { assertChromeBinaryVersion } from "../lib/chrome-runtime.ts";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
 const localPrefix = path.join(rootDir, ".local");
@@ -28,7 +26,6 @@ const chromeBin = path.join(
 );
 const chromeProfile = path.join(rootDir, "chrome-profile");
 const chromeLog = path.join(rootDir, "chrome.log");
-const cdpProbeTimeoutMs = 20_000;
 
 function usage() {
   console.log(
@@ -103,10 +100,6 @@ function commandExists(command) {
   } catch {
     return false;
   }
-}
-
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function ensurePnpm() {
@@ -209,41 +202,23 @@ function ensureFfmpeg() {
   run(process.execPath, [path.join(rootDir, "bin", "feed-setup-ffmpeg")]);
 }
 
-function launchWorkspaceChrome(cdpPort) {
+async function launchWorkspaceChrome(cdpPort) {
   if (probeCdpEndpoint(cdpPort).ok) {
     throw new Error(
       `CDP port ${cdpPort} is already in use; choose another port with --cdp`,
     );
   }
-  const child = spawnChrome({
+  await startBrowser({
+    cdp: cdpPort,
     chromeBin,
-    cdpPort,
     profileDir: chromeProfile,
     logPath: chromeLog,
-    detached: true,
+    reuseExisting: false,
   });
-  const deadline = Date.now() + cdpProbeTimeoutMs;
-  while (Date.now() < deadline) {
-    if (probeCdpEndpoint(cdpPort).ok) {
-      child.unref();
-      console.log(`Chrome launched on CDP port ${cdpPort}; log: ${chromeLog}`);
-      return;
-    }
-    sleep(500);
-  }
-  try {
-    if (child.pid) process.kill(child.pid, "SIGTERM");
-  } catch {
-    // Process already exited.
-  }
-  throw new Error(
-    `Chrome did not expose CDP at ${getCdpVersionUrls(cdpPort).join(", ")} within ${
-      cdpProbeTimeoutMs / 1000
-    }s; see ${chromeLog}`,
-  );
+  console.log(`Chrome launched on CDP port ${cdpPort}; log: ${chromeLog}`);
 }
 
-function main() {
+async function main() {
   const { launchChrome, cdpPort } = parseArgs(process.argv);
   writeSourceEnv();
   const pnpm = ensurePnpm();
@@ -254,7 +229,7 @@ function main() {
   ensureFfmpeg();
   ensureChrome();
   fs.mkdirSync(chromeProfile, { recursive: true });
-  if (launchChrome) launchWorkspaceChrome(cdpPort);
+  if (launchChrome) await launchWorkspaceChrome(cdpPort);
   console.log("Sandbox setup complete.");
   console.log(`Sandbox tools: ${localBin}`);
   console.log(`Shell env: source ${sourceEnvPath}`);
@@ -263,7 +238,7 @@ function main() {
 }
 
 try {
-  main();
+  await main();
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(`Error: ${message}\n`);

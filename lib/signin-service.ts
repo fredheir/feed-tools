@@ -7,7 +7,6 @@ import { getBrowserStatus } from "./browser-status.ts";
 import {
   CHROME_LOG,
   assertChromeBinaryVersion,
-  assertSupportedChromeVersion,
   defaultChromeProfile,
   resolveChromeBin,
   spawnChrome,
@@ -41,34 +40,6 @@ interface CookieRecord {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export async function waitForCdp(
-  cdpPort: string,
-  child: ChildProcess,
-): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  let detail = "CDP did not respond";
-  while (Date.now() < deadline) {
-    const status = getBrowserStatus(cdpPort);
-    detail = status.detail;
-    if (status.ok) {
-      try {
-        assertSupportedChromeVersion(status.browser || "unknown");
-      } catch (error) {
-        child.kill("SIGTERM");
-        throw error;
-      }
-      return;
-    }
-    if (child.exitCode !== null) {
-      throw new Error(`Chrome exited before CDP was ready; see ${CHROME_LOG}`);
-    }
-    await sleep(500);
-  }
-  throw new Error(
-    `Chrome did not expose CDP on ${cdpPort}: ${detail}; see ${CHROME_LOG}`,
-  );
 }
 
 function findCookieStores(profileDir: string): string[] {
@@ -214,7 +185,6 @@ export async function runSigninWait({
   sources,
   intervalMs = DEFAULT_INTERVAL_MS,
   timeoutMs = DEFAULT_TIMEOUT_MS,
-  profileDir = defaultChromeProfile(),
   child,
   isInterrupted = () => false,
   onStatus,
@@ -222,14 +192,13 @@ export async function runSigninWait({
   sources: FeedSourceName[];
   intervalMs?: number;
   timeoutMs?: number;
-  profileDir?: string;
   child?: ChildProcess;
   isInterrupted?: () => boolean;
   onStatus?: (status: SigninStatusResult & { text: string }) => void;
 }): Promise<SigninStatusResult> {
   const deadline = Date.now() + timeoutMs;
   while (!isInterrupted() && Date.now() < deadline) {
-    const status = getSigninStatus(sources, profileDir);
+    const status = getSigninStatus(sources);
     onStatus?.({ ...status, text: formatStatus(status.status) });
     if (status.missing.length === 0) return status;
     if (child?.exitCode !== null && child?.exitCode !== undefined) {

@@ -81,7 +81,6 @@ export function getRenderCss(): string {
     .media-video { display: block; width: 100%; max-height: min(78vh, 960px); aspect-ratio: 9 / 16; border-radius: 16px; border: 1px solid var(--border); background: #000; object-fit: contain; }
     .media-embed { min-height: min(78vh, 960px); }
     .media-player.landscape .media-video { aspect-ratio: 16 / 9; }
-    .media-player.landscape .media-thumb img { aspect-ratio: 16 / 9; }
     .media-action { position: absolute; right: 10px; bottom: 10px; padding: 7px 10px; border-radius: 8px; background: rgba(15, 20, 25, 0.8); color: white; font-size: 12px; font-weight: 700; }
     .media-link { color: var(--muted); font-size: 12px; font-weight: 600; text-decoration: none; }
     .actions { color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
