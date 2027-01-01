@@ -7,7 +7,6 @@ import { buildRows, loadDocument } from "../lib/selection.ts";
 import {
   appendCommaList,
   resolveSelectedSources,
-  validateExplicitSources,
 } from "../lib/source-selection.ts";
 
 const tempDirs = [];
@@ -53,7 +52,9 @@ describe("source selection", () => {
       },
     };
 
-    expect(validateExplicitSources(["linkedin"])).toEqual(["linkedin"]);
+    expect(resolveSelectedSources(config, saveDir, ["linkedin"])).toEqual([
+      "linkedin",
+    ]);
     expect(resolveSelectedSources(config, saveDir, [])).toEqual([
       "x",
       "bluesky",
@@ -61,12 +62,13 @@ describe("source selection", () => {
   });
 
   test("treats explicit source requests as authoritative", () => {
-    expect(() => validateExplicitSources(["invalid"])).toThrow(
-      "No supported sources in explicit selection",
-    );
-    expect(() => validateExplicitSources(["linkedin", "invalid"])).toThrow(
-      "Unsupported source selection: invalid",
-    );
+    const config = { user_preferences: { sources: [] } };
+    expect(() =>
+      resolveSelectedSources(config, "/unused", ["invalid"]),
+    ).toThrow("No supported sources in explicit selection");
+    expect(() =>
+      resolveSelectedSources(config, "/unused", ["linkedin", "invalid"]),
+    ).toThrow("Unsupported source selection: invalid");
   });
 });
 

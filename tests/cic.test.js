@@ -43,7 +43,11 @@ describe("feed-capture-cic prep", () => {
   test.each(["nonexistent", "toString"])(
     "rejects unsupported source %s",
     (source) => {
-      expect(() => run(["prep", source])).toThrow();
+      const result = spawnSync("node", [CLI, "prep", source], {
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`Source "${source}" is not supported`);
     },
   );
 });
@@ -78,51 +82,164 @@ describe("feed-capture-cic extract", () => {
     },
   );
 
-  test("can wrap extraction as a browser download", () => {
-    const script = run(["extract", "x", "7", "--download"]);
-    expect(script).toContain("new Promise");
-    expect(script).toContain("reject(error)");
-    expect(script).toContain("new Blob([json]");
-    expect(script).toContain('link.download = "cic-capture-x.json"');
-    expect(script).toContain("const limit = 7");
-    expect(script).toContain('source: "x"');
-    expect(script).not.toContain("scheduled");
-    expect(() => new Function(script)).not.toThrow();
+  function runDownloadScript(script, querySelectorAll) {
+    const links = [];
+    const blobs = [];
+    const timers = [];
+    const windowObj = {};
+    let now = 0;
+    class FakeDate extends Date {
+      static now() {
+        return now;
+      }
+    }
+    const promise = vm.runInNewContext(script, {
+      document: {
+        querySelectorAll,
+        createElement: () => {
+          const link = {
+            style: {},
+            clicked: 0,
+            removed: false,
+            click() {
+              this.clicked += 1;
+            },
+            remove() {
+              this.removed = true;
+            },
+          };
+          links.push(link);
+          return link;
+        },
+        body: { appendChild() {} },
+      },
+      window: windowObj,
+      URL: Object.assign(URL, {
+        createObjectURL: (blob) => {
+          blobs.push(blob);
+          return "blob:test";
+        },
+        revokeObjectURL: () => {},
+      }),
+      Blob: class {
+        constructor(parts) {
+          this.text = parts.join("");
+        }
+      },
+      Date: FakeDate,
+      setTimeout: (fn) => timers.push(fn),
+    });
+    return {
+      promise,
+      links,
+      blobs,
+      windowObj,
+      tick: (advanceMs = 0) => {
+        now += advanceMs;
+        timers.shift()();
+      },
+    };
+  }
+
+  test("executes download extraction after polling stabilizes and sanitizes filenames", async () => {
+    const script = run([
+      "extract",
+      "x",
+      "1",
+      "--download",
+      "../nested/capture.json",
+      "--min-items",
+      "2",
+      "--stable-ticks",
+      "2",
+      "--timeout-ms",
+      "15000",
+    ]);
+    const counts = [1, 2, 2, 2];
+    let calls = 0;
+    const ctx = runDownloadScript(script, (selector) => {
+      if (selector !== "article") return [];
+      const count = counts[Math.min(calls++, counts.length - 1)];
+      return Array.from({ length: count }, (_, i) => ({
+        querySelector: (s) =>
+          s === "time"
+            ? {
+                closest: () => ({ href: `https://x.com/user/status/${i + 1}` }),
+              }
+            : null,
+        querySelectorAll: (s) =>
+          s === 'a[href^="/"]' ? [{ textContent: "@user" }] : [],
+        innerText: `Post ${i + 1}`,
+      }));
+    });
+
+    expect(ctx.links).toHaveLength(0);
+    ctx.tick();
+    expect(ctx.links).toHaveLength(0);
+    ctx.tick();
+    expect(ctx.links).toHaveLength(0);
+    ctx.tick();
+
+    const resolved = JSON.parse(await ctx.promise);
+    expect(ctx.links).toEqual([
+      expect.objectContaining({
+        download: "..-nested-capture.json",
+        clicked: 1,
+        removed: true,
+      }),
+    ]);
+    expect(resolved).toMatchObject({
+      ok: true,
+      source: "x",
+      filename: "..-nested-capture.json",
+    });
+    expect(ctx.windowObj.__CIC_LAST__).toEqual(resolved);
+    expect(JSON.parse(ctx.blobs[0].text)).toMatchObject({
+      source: "x",
+      items: [expect.objectContaining({ source_item_id: "1" })],
+    });
+    expect(JSON.parse(ctx.blobs[0].text).items).toHaveLength(1);
   });
 
-  test("passes download polling options into the generated script", () => {
+  test("fires download on timeout with default filename and rejects on extraction errors", async () => {
     const script = run([
       "extract",
       "x",
       "7",
       "--download",
-      "--min-items",
-      "6",
-      "--stable-ticks",
-      "4",
       "--timeout-ms",
-      "15000",
+      "500",
     ]);
+    const timedOut = runDownloadScript(script, () => []);
+    expect(timedOut.links).toHaveLength(0);
+    timedOut.tick(600);
+    expect(JSON.parse(await timedOut.promise)).toMatchObject({
+      ok: true,
+      filename: "cic-capture-x.json",
+    });
+    expect(timedOut.links[0]).toMatchObject({
+      download: "cic-capture-x.json",
+      clicked: 1,
+    });
 
-    expect(script).toContain("count >= 6");
-    expect(script).toContain("stableTicks >= 4");
-    expect(script).toContain("Date.now() - start > 15000");
-    expect(() => new Function(script)).not.toThrow();
-  });
-
-  test("sanitizes custom download filenames", () => {
-    const script = run([
-      "extract",
-      "x",
-      "--download",
-      "../nested/capture.json",
-    ]);
-    expect(script).toContain('link.download = "..-nested-capture.json"');
-    expect(script).not.toContain("../nested/capture.json");
+    let calls = 0;
+    const failed = runDownloadScript(script, () => {
+      if (++calls > 2) throw new Error("dom unavailable");
+      return [];
+    });
+    failed.tick(600);
+    await expect(failed.promise).rejects.toThrow("dom unavailable");
+    expect(failed.windowObj.__CIC_LAST__.ok).toBe(false);
+    expect(failed.windowObj.__CIC_LAST__.source).toBe("x");
+    expect(failed.windowObj.__CIC_LAST__.error).toBe("dom unavailable");
   });
 
   test("rejects prototype-chain keys", () => {
-    expect(() => run(["extract", "toString"])).toThrow();
+    const result = spawnSync("node", [CLI, "extract", "toString"], {
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Source "toString" is not supported');
   });
 });
 
@@ -192,8 +309,13 @@ describe("feed-capture-cic ingest", () => {
       }),
     );
 
-    expect(() => run(["ingest", "xs", jsonFile])).toThrow();
-    expect(() => run(["ingest", "toString", jsonFile])).toThrow();
+    for (const source of ["xs", "toString"]) {
+      const result = spawnSync("node", [CLI, "ingest", source, jsonFile], {
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`Source "${source}" is not supported`);
+    }
   });
 
   test("rejects unknown ingest flags", () => {

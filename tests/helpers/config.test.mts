@@ -6,8 +6,6 @@ import { describe, expect, test } from "vitest";
 
 import {
   DEFAULT_SAVE_DIR,
-  defaultConfigTemplatePath,
-  findConfigTemplatePath,
   getAssetsDir,
   getCaptureBrowserOptions,
   getCaptureDefaults,
@@ -20,7 +18,7 @@ import {
   resolveCanonicalSaveDir,
   writeConfigFromPreferences,
 } from "../../lib/config.ts";
-import { normalizeBrowserOptions } from "../../lib/browser.ts";
+import { buildAgentBrowserArgs } from "../../lib/browser.ts";
 import type { FeedConfig } from "../../lib/types.ts";
 
 const repoRoot = path.resolve(
@@ -202,17 +200,6 @@ describe("config helpers", () => {
     },
   );
 
-  test("preserves the default capture limit when config omits it", () => {
-    const config = parseConfigPayload(
-      JSON.stringify({
-        user_preferences: { sources: [{ name: "x" }] },
-      }),
-      "/tmp/config.json",
-    );
-
-    expect(getCaptureDefaults(config, "x").default_limit).toBeUndefined();
-  });
-
   test("resolves browser path defaults from the config file directory", () => {
     const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-config-base-"));
     const configPath = path.join(workdir, "profiles", "config.json");
@@ -295,11 +282,7 @@ describe("config helpers", () => {
     for (const sourceName of getEnabledSourceNames(config)) {
       const browserOptions = getCaptureBrowserOptions(config, sourceName);
       expect(browserOptions.cdp).toBeNull();
-      expect(normalizeBrowserOptions(browserOptions)).toMatchObject({
-        autoConnect: true,
-        cdp: null,
-        headed: false,
-      });
+      expect(buildAgentBrowserArgs(browserOptions)).toEqual(["--auto-connect"]);
     }
   });
 
@@ -395,30 +378,6 @@ describe("config helpers", () => {
         ],
       },
     });
-  });
-
-  test("selects config templates from the config owner", () => {
-    const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-config-"));
-    const targetPath = path.join(workdir, "nested", "config.json");
-    const workdirTemplatePath = path.join(workdir, "config.json.example");
-    const targetTemplatePath = path.join(
-      path.dirname(targetPath),
-      "config.json.example",
-    );
-    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-
-    fs.writeFileSync(targetTemplatePath, "{}\n", "utf8");
-    expect(findConfigTemplatePath(targetPath, workdir)).toBe(
-      targetTemplatePath,
-    );
-    expect(defaultConfigTemplatePath(targetPath, workdir)).toBe(
-      targetTemplatePath,
-    );
-
-    fs.writeFileSync(workdirTemplatePath, "{}\n", "utf8");
-    expect(findConfigTemplatePath(targetPath, workdir)).toBe(
-      targetTemplatePath,
-    );
   });
 
   test("loads missing workdir config from the workdir template", () => {

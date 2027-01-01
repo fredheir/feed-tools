@@ -93,24 +93,72 @@ function runFacebookExtractionScript(articles: FacebookStubArticle[]): {
 }
 
 describe("generated browser extraction scripts", () => {
-  test("TikTok reads hydrated data and respects the requested limit", () => {
+  test("TikTok reads hydrated data into normalized items and respects the requested limit", () => {
     const entries = JSON.parse(readFixture("tiktok", "universal-items.json"));
-    const result = JSON.parse(
-      vm.runInNewContext(getExtractionScript("tiktok", 1), {
-        window: {
-          __$UNIVERSAL_DATA$__: {
-            __DEFAULT_SCOPE__: { "webapp.updated-items": entries },
+    const runTikTok = (limit: number) =>
+      JSON.parse(
+        vm.runInNewContext(getExtractionScript("tiktok", limit), {
+          window: {
+            __$UNIVERSAL_DATA$__: {
+              __DEFAULT_SCOPE__: { "webapp.updated-items": entries },
+            },
           },
-        },
-        document: { querySelectorAll: () => [] },
-        URL,
-      }),
-    );
+          document: { querySelectorAll: () => [] },
+          URL,
+        }),
+      );
+
+    const limited = runTikTok(1);
     expect(
-      result.items.map(
+      limited.items.map(
         (item: { source_item_id: string }) => item.source_item_id,
       ),
     ).toEqual([entries[0].id]);
+
+    const mapped = runTikTok(2);
+    expect(mapped.items).toHaveLength(2);
+    expect(mapped.items[0]).toMatchObject({
+      source: "tiktok",
+      source_item_id: "7619758421079936278",
+      url: "https://www.tiktok.com/@fixture_user_one/video/7619758421079936278",
+      author: {
+        handle: "@fixture_user_one",
+        display_name: "Fixture User One",
+      },
+      stats: {
+        reply: "745",
+        share: "7302",
+        like: "81500",
+        view: "1500000",
+      },
+    });
+    expect(mapped.items[0].media[0]).toMatchObject({
+      media_kind: "video",
+      download_video: false,
+      src: "https://example.invalid/video-one-origin.jpg",
+    });
+    expect(mapped.items[1].embedded_links).toEqual([
+      {
+        href: "https://www.tiktok.com/tag/RedCarpetBoy",
+        text: "#RedCarpetBoy",
+        kind: "entity",
+      },
+      {
+        href: "https://www.tiktok.com/tag/WGS2026",
+        text: "#WGS2026",
+        kind: "entity",
+      },
+      {
+        href: "https://www.tiktok.com/tag/WorldGovSummit",
+        text: "#WorldGovSummit",
+        kind: "entity",
+      },
+      {
+        href: "https://www.tiktok.com/music/original-sound-7607527104662899478",
+        text: "original sound",
+        kind: "entity",
+      },
+    ]);
   });
 
   test("YouTube filters ads and recovers views when metadata nodes are absent", () => {

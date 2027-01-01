@@ -289,4 +289,3 @@ export const source = {
   name: "tiktok",
   buildExtractionScript,
 } satisfies SourceManifest;
-export { buildTikTokItemsFromUniversalData };

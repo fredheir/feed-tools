@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   extractLinkedInSourceItemId,
-  isLinkedInItemWorthKeeping,
+  source,
 } from "../sources/linkedin/capture.ts";
+import { collectPage } from "../lib/feed-item-collection.ts";
 import { normalizeItemShape } from "../lib/item-shape.ts";
 
 describe("extractLinkedInSourceItemId", () => {
@@ -42,33 +43,33 @@ describe("extractLinkedInSourceItemId", () => {
     expect(item.id.startsWith("linkedin:synthetic:")).toBe(true);
   });
 
-  test("keeps strong synthetic linkedin items with real content", () => {
-    const item = {
-      author: { handle: "LinkedIn" },
-      content: {
-        text: "Exploring new job opportunities? Learn more about open roles and career paths.",
-      },
-      stats: { like: "4113", share: "48" },
-      media: [{ src: "https://example.com/image.jpg" }],
-      cards: [],
-      source_item_id: null,
-    };
+  test("keeps strong synthetic linkedin items and drops weak feed-chrome items", () => {
+    const { items } = collectPage(source, {
+      items: [
+        {
+          author: { handle: "LinkedIn" },
+          content: {
+            text: "Exploring new job opportunities? Learn more about open roles and career paths.",
+          },
+          stats: { like: "4113", share: "48" },
+          media: [{ src: "https://example.com/image.jpg" }],
+          cards: [],
+          source_item_id: null,
+        },
+        {
+          author: { handle: "Daria Shepetko" },
+          content: {
+            text: "Feed post\nDaria Shepetko loves this",
+          },
+          stats: {},
+          media: [],
+          cards: [],
+          source_item_id: null,
+        },
+      ],
+    });
 
-    expect(isLinkedInItemWorthKeeping(item)).toBe(true);
-  });
-
-  test("drops weak feed-chrome linkedin items without permalink", () => {
-    const item = {
-      author: { handle: "Daria Shepetko" },
-      content: {
-        text: "Feed post\nDaria Shepetko loves this",
-      },
-      stats: {},
-      media: [],
-      cards: [],
-      source_item_id: null,
-    };
-
-    expect(isLinkedInItemWorthKeeping(item)).toBe(false);
+    expect(items).toHaveLength(1);
+    expect(items[0].author.handle).toBe("LinkedIn");
   });
 });

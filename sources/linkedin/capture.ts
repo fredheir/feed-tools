@@ -431,4 +431,4 @@ export const source = {
   buildExtractionScript,
   shouldInclude: isLinkedInItemWorthKeeping,
 } satisfies SourceManifest;
-export { extractLinkedInSourceItemId, isLinkedInItemWorthKeeping };
+export { extractLinkedInSourceItemId };

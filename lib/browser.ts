@@ -58,7 +58,7 @@ function resolveConfigPath(value: string | null | undefined): string | null {
   return resolved;
 }
 
-export function normalizeBrowserOptions(
+function normalizeBrowserOptions(
   options: FeedBrowserConfig = {},
 ): NormalizedBrowserOptions {
   const cdp = pickStringOption(options.cdp ?? null);

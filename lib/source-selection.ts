@@ -15,9 +15,7 @@ export function appendCommaList(target: string[], spec: string): string[] {
   return target.concat(parseCommaList(spec));
 }
 
-export function validateExplicitSources(
-  explicitSources: string[],
-): FeedSourceName[] {
+function validateExplicitSources(explicitSources: string[]): FeedSourceName[] {
   const requested = explicitSources.filter(Boolean);
   if (requested.length === 0) return [];
 

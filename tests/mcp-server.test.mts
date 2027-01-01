@@ -5,20 +5,20 @@ import path from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-import { framedMessage, listMcpTools } from "../lib/mcp/server.ts";
+import { framedMessage } from "../lib/mcp/server.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
-function dispatchMcpToolCall(
-  name: string,
-  argumentsValue: unknown,
+function dispatchMcpRequest(
+  method: string,
+  params?: unknown,
   env: NodeJS.ProcessEnv = {},
 ): Record<string, unknown> {
   const input = `${JSON.stringify({
     jsonrpc: "2.0",
     id: 1,
-    method: "tools/call",
-    params: { name, arguments: argumentsValue },
+    method,
+    ...(params !== undefined ? { params } : {}),
   })}\n`;
 
   const result = spawnSync(process.execPath, ["./bin/feed-mcp"], {
@@ -30,6 +30,18 @@ function dispatchMcpToolCall(
 
   expect(result.status, result.stderr).toBe(0);
   return JSON.parse(result.stdout.trim()) as Record<string, unknown>;
+}
+
+function dispatchMcpToolCall(
+  name: string,
+  argumentsValue: unknown,
+  env: NodeJS.ProcessEnv = {},
+): Record<string, unknown> {
+  return dispatchMcpRequest(
+    "tools/call",
+    { name, arguments: argumentsValue },
+    env,
+  );
 }
 
 function callMcpTool(
@@ -44,8 +56,12 @@ function callMcpTool(
 }
 
 describe("feed-tools MCP server", () => {
-  test("registers setup and status tools", () => {
-    expect(listMcpTools().map((tool) => tool.name)).toEqual([
+  test("lists setup and status tools with object schemas over JSON-RPC", () => {
+    const response = dispatchMcpRequest("tools/list") as {
+      result: { tools: Array<{ name: string; inputSchema: unknown }> };
+    };
+    const tools = response.result.tools;
+    expect(tools.map((tool) => tool.name)).toEqual([
       "feed_doctor",
       "feed_browser_status",
       "feed_browser_start",
@@ -54,10 +70,7 @@ describe("feed-tools MCP server", () => {
       "feed_config_read",
       "feed_config_write",
     ]);
-  });
-
-  test("all registered tools expose object schemas", () => {
-    for (const tool of listMcpTools()) {
+    for (const tool of tools) {
       expect(tool.inputSchema).toMatchObject({ type: "object" });
     }
   });
