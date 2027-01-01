@@ -629,7 +629,11 @@ describe("downloadDocumentAssets", () => {
     prependFakeBin(["yt-dlp", "ffprobe"]);
 
     const url = "https://x.com/demo/status/123";
-    const downloaded = hashedAssetPath(assetsDir, "video-1", url);
+    const ytUrl = "https://www.youtube.com/watch?v=demo123";
+    const downloads = new Map([
+      [url, hashedAssetPath(assetsDir, "video-1", url)],
+      [ytUrl, hashedAssetPath(assetsDir, "video-2", ytUrl)],
+    ]);
     const calls = [];
     vi.spyOn(childProcess, "execFileSync").mockImplementation(
       (command, args) => {
@@ -637,6 +641,7 @@ describe("downloadDocumentAssets", () => {
         if (command === "ffprobe") {
           return JSON.stringify({ streams: [{ codec_name: "h264" }] });
         }
+        const downloaded = downloads.get(args.at(-1));
         fs.writeFileSync(downloaded, Uint8Array.from([1, 2, 3]));
         return `${downloaded}\n`;
       },
@@ -654,12 +659,25 @@ describe("downloadDocumentAssets", () => {
             media: [{ href: url, media_kind: "video" }],
             cards: [],
           },
+          {
+            index: 2,
+            source: "youtube",
+            url: ytUrl,
+            author: {},
+            media: [{ href: ytUrl, media_kind: "video" }],
+            cards: [],
+          },
         ],
       },
       assetsDir,
     );
 
-    const [, args] = calls.find(([command]) => command === "yt-dlp");
-    expect(args).toContain(`chrome:${path.join(profile, "Default")}`);
+    const ytDlpCalls = calls.filter(([command]) => command === "yt-dlp");
+    expect(ytDlpCalls.find(([, args]) => args.at(-1) === url)[1]).toContain(
+      `chrome:${path.join(profile, "Default")}`,
+    );
+    expect(
+      ytDlpCalls.find(([, args]) => args.at(-1) === ytUrl)[1],
+    ).not.toContain("--cookies-from-browser");
   });
 });

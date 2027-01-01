@@ -242,5 +242,14 @@ describe("feed capture", () => {
         fs.readFileSync(path.join(saveDir, "x", "current.json"), "utf8"),
       ).items,
     ).toMatchObject([{ id: "x:42" }]);
+    const next = await ingestDocument(
+      source,
+      { items: [{ source_item_id: "43", content: { text: "follow up" } }] },
+      options,
+    );
+    expect(next.document.items.map((entry) => entry.id)).toEqual([
+      "x:43",
+      "x:42",
+    ]);
   });
 });

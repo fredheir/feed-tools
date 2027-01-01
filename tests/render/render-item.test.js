@@ -9,7 +9,7 @@ describe("renderItemCard", () => {
       index: 1,
       url: "https://www.linkedin.com/feed/update/1/",
       author: { handle: "janedoe", display_name: "Jane Doe" },
-      content: { text: "Shipping a new adapter." },
+      content: { text: `Shipping <script>& "new" 'adapter'.` },
       stats: { reply: "12", share: "5", like: "44", view: "900" },
       media: [],
       cards: [],
@@ -18,7 +18,10 @@ describe("renderItemCard", () => {
 
     expect(html).toContain('class="feed-card source-linkedin"');
     expect(html).toContain("LinkedIn");
-    expect(html).toContain("Shipping a new adapter.");
+    expect(html).toContain(
+      "Shipping &lt;script&gt;&amp; &quot;new&quot; &#39;adapter&#39;.",
+    );
+    expect(html).not.toContain("<script>");
     expect(html).toContain("Jane Doe");
     expect(html).toContain("@janedoe");
     expect(html).toContain("12");
