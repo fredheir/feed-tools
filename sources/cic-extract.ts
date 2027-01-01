@@ -71,16 +71,17 @@ export function buildDownloadExtractionScript(
       }
     }
     function tick() {
+      let count = -1;
       try {
-        const count = Number(${itemCountExpr}) || 0;
-        stableTicks = count === previousCount ? stableTicks + 1 : 0;
-        previousCount = count;
-        if ((count >= ${minItems} && stableTicks >= ${stableTicks}) || Date.now() - start > ${timeoutMs}) {
-          fire();
-          return;
-        }
+        count = Number(${itemCountExpr}) || 0;
       } catch {
         /* selector not ready yet */
+      }
+      stableTicks = count === previousCount ? stableTicks + 1 : 0;
+      previousCount = count;
+      if ((count >= ${minItems} && stableTicks >= ${stableTicks}) || Date.now() - start > ${timeoutMs}) {
+        fire();
+        return;
       }
       setTimeout(tick, 200);
     }
