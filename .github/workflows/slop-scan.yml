@@ -3,7 +3,7 @@ name: slop-scan
 on:
   workflow_dispatch:
   pull_request:
-    paths: &paths
+    paths:
       - "bin/**"
       - "lib/**"
       - "scripts/**"
@@ -13,10 +13,6 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/slop-scan.yml"
-  push:
-    branches:
-      - main
-    paths: *paths
 
 permissions:
   contents: read
@@ -95,7 +91,7 @@ jobs:
         run: bun node_modules/slop-scan/src/cli.ts delta --base ../base --head . --fail-on added,worsened
 
   baseline:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS: "72"
