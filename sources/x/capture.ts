@@ -68,11 +68,7 @@ function buildExtractionScript(limit: number): string {
 
       const statusLink = Array.from(article.querySelectorAll("a[href]")).find((link) => {
         const href = link.href || "";
-        return (
-          /\\/status\\/\\d+$/.test(href) &&
-          !/\\/analytics$/.test(href) &&
-          !/\\/status\\/\\d+\\/(photo|video)\\/\\d+$/.test(href)
-        );
+        return /\\/status\\/\\d+$/.test(href);
       });
       return statusLink?.href || null;
     }

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { agentBrowserCommand } from "./browser.ts";
 import { getBrowserStatus } from "./browser-status.ts";
 import { WORKSPACE_CHROME_BIN } from "./chrome-runtime.ts";
 import { SOURCE_NAMES } from "./source-metadata.ts";
@@ -66,19 +67,8 @@ function commandResponds(command: string, args: string[]): string | null {
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-function localAgentBrowserBinary(): string {
-  return path.join(
-    PACKAGE_ROOT,
-    "node_modules",
-    ".bin",
-    process.platform === "win32" ? "agent-browser.cmd" : "agent-browser",
-  );
-}
-
 function checkAgentBrowser(): CheckResult {
-  const command = fs.existsSync(localAgentBrowserBinary())
-    ? localAgentBrowserBinary()
-    : "agent-browser";
+  const command = agentBrowserCommand();
   const version = commandResponds(command, ["--version"]);
   if (version !== null) {
     return {

@@ -105,21 +105,6 @@ describe("allocation helpers", () => {
         groups: [{ label: "Coding", item_ids: ["x:1"] }],
       },
     ]);
-
-    expect(
-      groupPickedRowsByCategory(document, allocation, ["1", "2"], {
-        preferredCategories: ["ADs"],
-      }),
-    ).toEqual([
-      {
-        label: "ADs",
-        groups: [{ label: "ADs", item_ids: ["linkedin:1"] }],
-      },
-      {
-        label: "Coding",
-        groups: [{ label: "Coding", item_ids: ["x:1"] }],
-      },
-    ]);
   });
 
   test("groups numeric-string item ids by row and applies fallback category", () => {

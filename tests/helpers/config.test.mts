@@ -36,7 +36,6 @@ describe("config helpers", () => {
           {
             name: "x",
             enabled: true,
-            default: true,
             capture: {
               save_dir: "./var/x-archive",
               default_limit: 20,
@@ -61,7 +60,6 @@ describe("config helpers", () => {
         render: {},
         summary: {},
       },
-      summary: {},
     };
 
     expect(getEnabledSourceNames(config)).toEqual(["x"]);
@@ -98,7 +96,6 @@ describe("config helpers", () => {
         curation: {},
         summary: {},
       },
-      summary: {},
     };
 
     expect(resolveCanonicalSaveDir(config, "./tmp/custom", "x")).toBe(
@@ -132,7 +129,6 @@ describe("config helpers", () => {
         curation: {},
         summary: {},
       },
-      summary: {},
     };
 
     expect(resolveCanonicalSaveDir(config, null, null)).toBe(
@@ -284,7 +280,6 @@ describe("config helpers", () => {
       curation: {},
       summary: {},
     });
-    expect(config.summary).toEqual({});
     expect(getEnabledSourceNames(config)).toEqual([]);
     expect(getCaptureDefaults(config, "x")).toEqual({ browser: {} });
     expect(getCurationPreferences(config)).toEqual({});

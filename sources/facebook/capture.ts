@@ -5,7 +5,6 @@ import type {
   FeedMedia,
   FeedDocument,
 } from "../../lib/types.ts";
-import { SOURCE_SIGNIN_TARGETS } from "../../lib/source-metadata.ts";
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
 import { parseFacebookLink, stripTracking } from "../../lib/item-shape.ts";
 import type { FacebookSnapshotLine } from "./parse.ts";
@@ -209,8 +208,7 @@ function parsePostBlock(
 
       if (
         label === "No photo description available." ||
-        label === "May be pop art" ||
-        label === "Es ļoti mīlu māksliniekus"
+        label === "May be pop art"
       ) {
         if (line.ref) item._media_refs.push({ ref: line.ref, alt: label });
         stack.push(line);
@@ -378,7 +376,6 @@ function buildExtractionScript(limit: number): string {
   return buildBrowserRuntimeScript(
     limit,
     `
-    const FB_BASE = ${JSON.stringify(new URL(SOURCE_SIGNIN_TARGETS.facebook.url).origin)};
     const RESERVED_PLAIN_PROFILE_SLUGS = new Set([
       'ads',
       'events',
@@ -558,7 +555,6 @@ function buildExtractionScript(limit: number): string {
         if (isNoiseRoot(root,permalink)) return null;
         const authorLink = pickAuthorLink(root);
         const authorName = textOf(authorLink) || null;
-        const authorHref = authorLink?.href ? makeAbsoluteUrl(authorLink.getAttribute('href'), FB_BASE) : null;
         const authorImageUrl = pickAuthorImage(root, authorName);
         const text = getPostText(root, authorName);
         if (!text || text.length < 12) return null;
@@ -568,22 +564,12 @@ function buildExtractionScript(limit: number): string {
             handle: authorName,
             display_name: authorName,
             profile_image_url: authorImageUrl,
-            profile_url: authorHref,
           },
           content: { text },
           stats: getStats(root),
           media: getMedia(root, authorImageUrl),
           cards: [],
           embedded_links: getEmbeddedLinks(links),
-          thread: {
-            has_thread_line: false,
-            thread_line_height: null,
-            thread_line_x: null,
-            child_candidate_index: null,
-            child_candidate_handle: null,
-            child_candidate_url: null,
-            relationship_confidence: null,
-          },
         };
       })
       .filter(Boolean)

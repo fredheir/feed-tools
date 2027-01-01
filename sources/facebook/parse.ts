@@ -1,4 +1,4 @@
-import type { FeedCard } from "../../lib/types.ts";
+import type { FeedCard, FeedItem } from "../../lib/types.ts";
 
 export type FacebookSnapshotLine = {
   indent: number;
@@ -7,20 +7,6 @@ export type FacebookSnapshotLine = {
   label: string | null;
   ref: string | null;
   level: number | null;
-};
-
-type FacebookScoredCandidate = {
-  source_item_id?: string | null;
-  content?: { text?: string | null } | null;
-  author?: { handle?: string | null } | null;
-  stats?: {
-    reply?: string | number | null;
-    share?: string | number | null;
-    like?: string | number | null;
-    view?: string | number | null;
-  } | null;
-  media?: unknown[] | null;
-  cards?: unknown[] | null;
 };
 
 function extractHrefFromHtml(html: string): string | null {
@@ -32,11 +18,11 @@ function extractHrefFromHtml(html: string): string | null {
   return href ? href.replace(/&amp;/g, "&") : null;
 }
 
-function isFacebookItemWorthKeeping(item: FacebookScoredCandidate): boolean {
+function isFacebookItemWorthKeeping(item: FeedItem): boolean {
   if (item.source_item_id) return true;
-  const text = String(item?.content?.text || "").trim();
-  const author = String(item?.author?.handle || "").trim();
-  const stats = item?.stats || {};
+  const text = item.content.text.trim();
+  const author = (item.author.handle || "").trim();
+  const { stats } = item;
   const engagementSignals = [
     stats.reply,
     stats.share,
@@ -49,8 +35,8 @@ function isFacebookItemWorthKeeping(item: FacebookScoredCandidate): boolean {
   if (text.length >= 80) score += 3;
   else if (text.length >= 30) score += 1;
   if (engagementSignals > 0) score += 1;
-  if (Array.isArray(item?.media) && item.media.length > 0) score += 1;
-  if (Array.isArray(item?.cards) && item.cards.length > 0) score += 1;
+  if (item.media.length > 0) score += 1;
+  if (item.cards.length > 0) score += 1;
 
   if (/people you may know/i.test(text)) score -= 4;
   if (/add friend/i.test(text)) score -= 4;

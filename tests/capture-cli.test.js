@@ -1,40 +1,19 @@
 import { describe, expect, test } from "vitest";
-import { execFileSync, spawnSync } from "node:child_process";
-import {
-  repoRoot,
-  withConfigEnv,
-  writeTestConfig,
-} from "./helpers/cli-config.mts";
+import { runCli, spawnCli, writeTestConfig } from "./helpers/cli-config.mts";
 import { parseConfigPayload } from "../lib/config.ts";
 import { parseCaptureCliArgs } from "../lib/capture-cli.ts";
 
 describe("feed-capture", () => {
   test("prints usage for help", () => {
-    const configPath = writeTestConfig(repoRoot);
-    const output = execFileSync(
-      process.execPath,
-      ["./bin/feed-capture", "--help"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
-    );
+    const configPath = writeTestConfig();
+    const output = runCli("./bin/feed-capture", ["--help"], configPath);
 
     expect(output).toContain("Usage: feed-capture");
   });
 
   test("fails fast for unsupported sources", () => {
-    const configPath = writeTestConfig(repoRoot);
-    const result = spawnSync(
-      process.execPath,
-      ["./bin/feed-capture", "mastodon"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
-    );
+    const configPath = writeTestConfig();
+    const result = spawnCli("./bin/feed-capture", ["mastodon"], configPath);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Unsupported source: mastodon");

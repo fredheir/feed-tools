@@ -130,14 +130,12 @@ interface RawSourceCaptureConfig {
 export interface SourcePreference {
   name: FeedSourceName;
   enabled?: boolean | undefined;
-  default?: boolean | undefined;
   capture?: SourceCaptureConfig | undefined;
 }
 
 export interface RawSourcePreference {
   name?: string;
   enabled?: boolean;
-  default?: boolean;
   capture?: RawSourceCaptureConfig;
 }
 
@@ -147,9 +145,7 @@ export interface RenderPreferences {
 }
 
 export interface CurationPreferences {
-  default_mode?: string | undefined;
   preferred_categories?: string[] | undefined;
-  allow_multi_tab_views?: boolean | undefined;
   target_items_per_tab?: number | undefined;
   fallback_category?: string | undefined;
   relevance_policy?: string | undefined;
@@ -159,8 +155,6 @@ export interface SummaryPreferences {
   default_style?: string | undefined;
   populate_on_request_only?: boolean | undefined;
   custom_instructions?: string | undefined;
-  purpose?: string | undefined;
-  prefer_minimal_agent_writing?: boolean | undefined;
 }
 
 export interface UserPreferences {
@@ -173,9 +167,6 @@ export interface UserPreferences {
 export interface FeedConfig {
   version?: number | undefined;
   user_preferences: UserPreferences;
-  summary: {
-    notes?: string | undefined;
-  };
 }
 
 interface RawUserPreferences {
@@ -188,9 +179,6 @@ interface RawUserPreferences {
 export interface RawFeedConfig {
   version?: number;
   user_preferences?: RawUserPreferences;
-  summary?: {
-    notes?: string;
-  };
 }
 
 export interface NormalizedBrowserOptions {
@@ -218,7 +206,7 @@ export interface FeedAllocation {
   items: Record<string, AllocationEntry>;
 }
 
-export interface FeedTabGroup {
+interface FeedTabGroup {
   label?: string;
   item_ids: string[];
 }
@@ -229,48 +217,15 @@ export interface FeedTab {
   summary?: string;
 }
 
-interface RawFeedTabGroup {
-  label?: string;
-  item_ids?: string[];
-}
-
-export interface RawFeedTab {
-  label?: string;
-  groups?: RawFeedTabGroup[];
-  item_ids?: string[];
-  summary?: string;
-}
-
-interface FeedMaskBase {
+export interface FeedMask {
   summary?: string;
   tabbed?: boolean;
+  tabs?: FeedTab[];
 }
-
-export type FeedMask =
-  | (FeedMaskBase & {
-      item_ids: string[];
-      tabs?: never;
-    })
-  | (FeedMaskBase & {
-      tabs: FeedTab[];
-      item_ids?: never;
-    })
-  | FeedMaskBase;
-
-export type RawFeedMask =
-  | (FeedMaskBase & {
-      item_ids: string[];
-      tabs?: never;
-    })
-  | (FeedMaskBase & {
-      tabs: RawFeedTab[];
-      item_ids?: never;
-    })
-  | FeedMaskBase;
 
 export interface CategoryAssignment {
   category: string;
-  selection: string | string[];
+  selection: string;
 }
 
 export interface BrowserSession {

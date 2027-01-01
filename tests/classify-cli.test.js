@@ -2,16 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { execFileSync } from "node:child_process";
 import {
   loadAllocationFromDb,
   persistSourceDocument,
 } from "../lib/sqlite-store.ts";
-import {
-  repoRoot,
-  withConfigEnv,
-  writeTestConfig,
-} from "./helpers/cli-config.mts";
+import { runCli, writeTestConfig } from "./helpers/cli-config.mts";
 
 const tempDirs = [];
 
@@ -23,16 +18,8 @@ afterEach(() => {
 
 describe("feed-classify", () => {
   test("prints help including the save-dir option", () => {
-    const configPath = writeTestConfig(repoRoot);
-    const output = execFileSync(
-      process.execPath,
-      ["./bin/feed-classify", "--help"],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
-    );
+    const configPath = writeTestConfig();
+    const output = runCli("./bin/feed-classify", ["--help"], configPath);
 
     expect(output).toContain("Usage: feed-classify");
     expect(output).toContain("[--save-dir DIR]");
@@ -43,7 +30,7 @@ describe("feed-classify", () => {
       path.join(os.tmpdir(), "feed-classify-test-"),
     );
     tempDirs.push(saveDir);
-    const configPath = writeTestConfig(repoRoot);
+    const configPath = writeTestConfig();
     const outputPath = path.join(saveDir, "workset.json");
     const document = {
       schema_version: 1,
@@ -70,21 +57,10 @@ describe("feed-classify", () => {
       "utf8",
     );
 
-    execFileSync(
-      process.execPath,
-      [
-        "./bin/feed-classify",
-        outputPath,
-        "--save-dir",
-        saveDir,
-        "--category",
-        "Politics:1",
-      ],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        env: withConfigEnv(configPath),
-      },
+    runCli(
+      "./bin/feed-classify",
+      [outputPath, "--save-dir", saveDir, "--category", "Politics:1"],
+      configPath,
     );
 
     const allocation = loadAllocationFromDb(saveDir, document);

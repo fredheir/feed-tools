@@ -28,10 +28,7 @@ function linesOf(
     | null
     | undefined,
 ): string[] {
-  return multilineTextOf(node)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  return multilineTextOf(node).split("\n").filter(Boolean);
 }
 
 export function normalizeCount(value: unknown): string | null {

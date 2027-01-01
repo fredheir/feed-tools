@@ -2,17 +2,14 @@ import type { SourceManifest } from "../../lib/source-manifest.ts";
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
 
 type RawYouTubeCard = {
-  kind?: "video" | "short";
   url?: string | null;
   title?: string | null;
   authorName?: string | null;
   authorUrl?: string | null;
   viewText?: string | null;
-  publishedText?: string | null;
   durationText?: string | null;
   thumbnailUrl?: string | null;
   profileImageUrl?: string | null;
-  sponsored?: boolean | null;
 };
 
 function parseDurationSeconds(value: string | null | undefined): number | null {
@@ -72,7 +69,7 @@ function readCards(payload: Record<string, unknown>) {
         profile_image_url: cleanText(card.profileImageUrl),
       },
       content: {
-        text: `${card.sponsored ? "[Sponsored] " : ""}${cleanText(card.title)}`,
+        text: cleanText(card.title),
       },
       stats: { view: cleanText(card.viewText) },
       media: [
@@ -104,14 +101,6 @@ function buildExtractionScript(limit: number): string {
     String.raw`
     function normalizeText(value) {
       return String(value || "").replace(/\s+/g, " ").trim();
-    }
-
-    function findText(nodes) {
-      for (const node of nodes) {
-        const text = normalizeText(textOf(node));
-        if (text) return text;
-      }
-      return null;
     }
 
     function findHref(root, selectors) {
@@ -186,11 +175,6 @@ function buildExtractionScript(limit: number): string {
       ]);
       const fallbackViewText =
         firstMatch(rootText, [/(\d[\d.,KMBmkmb]*\s+views?)/i]) || null;
-      const fallbackPublishedText =
-        firstMatch(
-          rootText,
-          [/(\d+\s+(?:second|minute|hour|day|week|month|year)s?\s+ago)/i],
-        ) || null;
       const fallbackDurationText =
         firstMatch(
           titleLabel,
@@ -198,17 +182,14 @@ function buildExtractionScript(limit: number): string {
         ) || null;
 
       return {
-        kind: "video",
         url,
         title,
         authorName: normalizeText(textOf(authorLink)),
         authorUrl: makeAbsoluteUrl(authorLink?.getAttribute("href") || authorLink?.href, "https://www.youtube.com"),
         viewText: metadataItems[0] || fallbackViewText,
-        publishedText: metadataItems[1] || fallbackPublishedText,
         durationText: normalizeText(textOf(durationNode)) || fallbackDurationText,
         thumbnailUrl,
         profileImageUrl: authorImage,
-        sponsored: false,
       };
     }
 
@@ -238,17 +219,14 @@ function buildExtractionScript(limit: number): string {
       );
 
       return {
-        kind: "short",
         url,
         title,
         authorName: null,
         authorUrl: null,
         viewText,
-        publishedText: null,
         durationText: null,
         thumbnailUrl,
         profileImageUrl: null,
-        sponsored: false,
       };
     }
 

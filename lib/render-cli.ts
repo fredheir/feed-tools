@@ -56,11 +56,7 @@ function relativizeAssetPaths(
   }
 }
 
-if (
-  process.argv[2] === "-h" ||
-  process.argv[2] === "--help" ||
-  process.argv.length < 2
-) {
+if (process.argv[2] === "-h" || process.argv[2] === "--help") {
   console.log(
     "Usage: feed-render [input-json] [output-html] [--pick rows|all|rows,all] [--tab] [--summary-file FILE] [--summary TEXT] [--no-open]",
   );
@@ -120,9 +116,6 @@ if (!outputPath)
     inputPath === getDefaultDocumentPath()
       ? getDefaultHtmlPath()
       : path.resolve(inputPath).replace(/\.json$/i, ".html");
-if (!outputPath) {
-  throw new Error("Unable to resolve output path");
-}
 
 if (!fs.existsSync(inputPath)) {
   throw new Error(

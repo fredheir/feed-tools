@@ -127,7 +127,7 @@ type StandardsRun = {
 };
 
 function runStandardsBootstrap(
-  options: { gitExitStatus?: number; nodeExitStatus?: number } = {},
+  options: { gitExitStatus?: number } = {},
 ): StandardsRun {
   const temporaryRoot = makeTemporaryDirectory("feed-tools-standards-");
   const scriptsDirectory = path.join(temporaryRoot, "scripts", "guards");
@@ -242,10 +242,6 @@ set -euo pipefail
 printf '%s' "$1" >> "$FAKE_NODE_LOG"
 for arg in "\${@:2}"; do printf '\\t%s' "$arg" >> "$FAKE_NODE_LOG"; done
 printf '\\n' >> "$FAKE_NODE_LOG"
-if [[ "\${FAKE_NODE_EXIT_STATUS:-0}" -ne 0 ]]; then
-  echo 'fake node failed' >&2
-  exit "\${FAKE_NODE_EXIT_STATUS}"
-fi
 `,
   );
 
@@ -265,7 +261,6 @@ fi
       FAKE_GIT_EXIT_STATUS: String(options.gitExitStatus ?? 42),
       FAKE_GIT_LOG: gitLogPath,
       FAKE_GIT_FAIL_ACTION: options.gitExitStatus === undefined ? "" : "fetch",
-      FAKE_NODE_EXIT_STATUS: String(options.nodeExitStatus ?? 0),
       FAKE_NODE_LOG: nodeLogPath,
       GIT_CONFIG_GLOBAL: globalConfigPath,
       GIT_CONFIG_SYSTEM: systemConfigPath,

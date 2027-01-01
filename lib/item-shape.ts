@@ -178,7 +178,10 @@ const socialHosts: Record<string, string> = {
   youtube: "www.youtube.com",
 };
 
-function parseItemLink(source: string, value: string | null | undefined) {
+export function parseItemLink(
+  source: string,
+  value: string | null | undefined,
+) {
   if (!value) return null;
   if (source === "facebook") return parseFacebookLink(value);
   const host = Object.hasOwn(socialHosts, source) ? socialHosts[source] : null;

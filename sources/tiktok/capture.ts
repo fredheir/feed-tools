@@ -147,18 +147,11 @@ function buildTikTokItemsFromUniversalData(
     });
 }
 
-function parseTikTokDomCount(value: string | null | undefined): string | null {
-  const text = String(value || "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return text || null;
-}
-
 function findTikTokButtonCount(
   buttons: Array<{ text: string; aria: string }>,
   pattern: RegExp,
 ): string | null {
-  return parseTikTokDomCount(
+  return normalizeCount(
     buttons.find((button) => pattern.test(button.aria))?.text || null,
   );
 }
@@ -267,7 +260,6 @@ function buildExtractionScript(limit: number): string {
     `
     const TIKTOK_BASE_URL = ${JSON.stringify(TIKTOK_BASE_URL)};
     const buildTikTokItemsFromUniversalData = ${buildTikTokItemsFromUniversalData.toString()};
-    const parseTikTokDomCount = ${parseTikTokDomCount.toString()};
     const findTikTokButtonCount = ${findTikTokButtonCount.toString()};
     const buildTikTokItemsFromDom = ${buildTikTokItemsFromDom.toString()};
     const universalItems = window.__$UNIVERSAL_DATA$__?.__DEFAULT_SCOPE__?.["webapp.updated-items"] || [];

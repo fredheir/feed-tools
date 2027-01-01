@@ -76,18 +76,15 @@ function createFacebookDocumentStub(articles: FacebookStubArticle[]) {
   };
 }
 
-function runFacebookExtractionScript(
-  articles: FacebookStubArticle[],
-  limit = 10,
-): {
+function runFacebookExtractionScript(articles: FacebookStubArticle[]): {
   items: Array<{
     url: string | null;
-    author: { handle: string | null; profile_url: string | null };
+    author: { handle: string | null };
     content: { text: string };
     embedded_links: Array<{ href: string; text: string | null; kind: string }>;
   }>;
 } {
-  const script = getExtractionScript("facebook", limit);
+  const script = getExtractionScript("facebook", 10);
   const raw = vm.runInNewContext(script, {
     document: createFacebookDocumentStub(articles),
     URL,
@@ -116,7 +113,7 @@ describe("generated browser extraction scripts", () => {
     ).toEqual([entries[0].id]);
   });
 
-  test("YouTube filters ads and recovers views and age when metadata nodes are absent", () => {
+  test("YouTube filters ads and recovers views when metadata nodes are absent", () => {
     const video = (id: string, innerText: string) => ({
       innerText,
       matches: () => true,
@@ -144,7 +141,6 @@ describe("generated browser extraction scripts", () => {
       {
         url: "https://www.youtube.com/watch?v=clip",
         viewText: "14.1K views",
-        publishedText: "3 days ago",
       },
     ]);
   });
@@ -274,7 +270,6 @@ describe("generated browser extraction scripts", () => {
       url: "https://www.facebook.com/rolfef/posts/pfbid02plain",
       author: {
         handle: "Rolf",
-        profile_url: "https://www.facebook.com/rolfef",
       },
     });
   });

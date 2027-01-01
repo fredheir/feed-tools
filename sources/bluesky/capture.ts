@@ -150,15 +150,6 @@ function buildExtractionScript(limit: number): string {
           },
           media: getMedia(item, postUrl, avatarUrl),
           cards: getCards(embeddedLinks),
-          thread: {
-            has_thread_line: false,
-            thread_line_height: null,
-            thread_line_x: null,
-            child_candidate_index: null,
-            child_candidate_handle: null,
-            child_candidate_url: null,
-            relationship_confidence: null,
-          },
           embedded_links: embeddedLinks,
         };
       })

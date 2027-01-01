@@ -1,56 +1,5 @@
-import { getItemMaskKeys } from "./item.ts";
 import { assertFeedDocument } from "./item-shape.ts";
-import type {
-  FeedDocument,
-  FeedItem,
-  FeedMask,
-  FeedTab,
-  FeedTabGroup,
-  RawFeedMask,
-  RawFeedTab,
-} from "./types.ts";
-
-function hasMaskTabs(
-  mask: FeedMask | RawFeedMask,
-): mask is (FeedMask | RawFeedMask) & { tabs: Array<FeedTab | RawFeedTab> } {
-  return "tabs" in mask && Array.isArray(mask.tabs);
-}
-
-function hasMaskItemIds(
-  mask: FeedMask | RawFeedMask,
-): mask is (FeedMask | RawFeedMask) & { item_ids: string[] } {
-  return "item_ids" in mask && Array.isArray(mask.item_ids);
-}
-
-function getTabGroups(tab: FeedTab | RawFeedTab): FeedTabGroup[] {
-  if (Array.isArray(tab.groups)) {
-    return tab.groups.map((group) => ({
-      ...group,
-      item_ids: Array.isArray(group.item_ids) ? group.item_ids : [],
-    }));
-  }
-  if ("item_ids" in tab && Array.isArray(tab.item_ids)) {
-    return [{ item_ids: tab.item_ids }];
-  }
-  return [];
-}
-
-function normalizeTab(tab: FeedTab | RawFeedTab): FeedTab {
-  const { item_ids: _itemIds, ...normalizedTab } = tab as RawFeedTab;
-  return {
-    ...normalizedTab,
-    groups: getTabGroups(tab),
-  };
-}
-
-function normalizeMaskTabs(
-  mask: FeedMask | RawFeedMask | null | undefined,
-): FeedTab[] {
-  if (!mask || !hasMaskTabs(mask)) return [];
-  return (mask.tabs as Array<FeedTab | RawFeedTab>).map((tab) =>
-    normalizeTab(tab),
-  );
-}
+import type { FeedDocument, FeedItem, FeedMask } from "./types.ts";
 
 function resolveThreadChild(
   item: FeedItem,
@@ -161,28 +110,16 @@ function indexThreads(document: FeedDocument): Map<string, FeedItem[]> {
     thread.push(item);
   }
 
-  // Raw masks may reference aliases. A stable ID always takes precedence.
-  for (const item of document.items) {
-    if (!item.id) continue;
-    const thread = threads.get(item.id);
-    if (!thread) continue;
-    for (const key of getItemMaskKeys(item)) {
-      if (!threads.has(key)) threads.set(key, thread);
-    }
-  }
   return threads;
 }
 
 function applyMask(
   document: FeedDocument,
-  mask: FeedMask | RawFeedMask | null,
+  mask: FeedMask | null,
 ): FeedDocument {
   if (!mask) return document;
   assertFeedDocument(document, "applyMask");
-  if (hasMaskItemIds(mask) && hasMaskTabs(mask)) {
-    throw new Error("FeedMask cannot contain both item_ids and tabs");
-  }
-  if (!hasMaskTabs(mask) && !hasMaskItemIds(mask)) {
+  if (!mask.tabs) {
     return { ...document, mask };
   }
 
@@ -192,7 +129,7 @@ function applyMask(
     const selected = new Set<FeedItem[]>();
     const expanded: string[] = [];
     for (const id of ids) {
-      const thread = threads.get(String(id));
+      const thread = threads.get(id);
       if (!thread || selected.has(thread)) continue;
       selected.add(thread);
       for (const item of thread) {
@@ -204,20 +141,18 @@ function applyMask(
     return expanded;
   }
 
-  const expandedMask: FeedMask = hasMaskTabs(mask)
-    ? {
-        ...mask,
-        tabs: normalizeMaskTabs(mask).map((tab) => ({
-          ...tab,
-          groups: tab.groups.map((group) => ({
-            ...group,
-            item_ids: select(group.item_ids),
-          })),
-        })),
-      }
-    : { ...mask, item_ids: select(mask.item_ids) };
+  const expandedMask: FeedMask = {
+    ...mask,
+    tabs: mask.tabs.map((tab) => ({
+      ...tab,
+      groups: tab.groups.map((group) => ({
+        ...group,
+        item_ids: select(group.item_ids),
+      })),
+    })),
+  };
 
   return { ...document, items: [...items.values()], mask: expandedMask };
 }
 
-export { applyMask, normalizeMaskTabs, orderItemsByThread };
+export { applyMask, orderItemsByThread };

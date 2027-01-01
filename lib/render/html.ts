@@ -1,6 +1,6 @@
 import { getRenderCss } from "./css.ts";
 import { escapeHtml, renderItemCard, toSourceClass } from "./item.ts";
-import { normalizeMaskTabs, orderItemsByThread } from "../mask.ts";
+import { orderItemsByThread } from "../mask.ts";
 import {
   getPlatformIconDataUri,
   getPlatformIconMeta,
@@ -107,8 +107,7 @@ function platformFilterMarkup(platforms: PlatformFilter[]): string {
     .join("")}</div>`;
 }
 
-function tabCss(tabbed: boolean, tabs: FeedTab[]): string {
-  if (!tabbed) return "";
+function tabCss(tabs: FeedTab[]): string {
   return tabs
     .map(
       (_tab, index: number) => `
@@ -229,7 +228,7 @@ const AUTOPLAY_SCRIPT = `
 
 function renderDocument(document: FeedDocument): string {
   const sourceLabel = String(document.source || "feed").toUpperCase();
-  const tabs = normalizeMaskTabs(document.mask);
+  const tabs = document.mask?.tabs ?? [];
   const rows = tabs.length ? document.items : orderItemsByThread(document);
   const tabbed = document.mask?.tabbed === true || tabs.length > 0;
   const summary = document.mask?.summary || "";
@@ -251,7 +250,7 @@ function renderDocument(document: FeedDocument): string {
   <title>${sourceLabel} Feed Mockup</title>
   <style>
   ${getRenderCss()}
-  ${tabCss(tabbed, tabs)}
+  ${tabCss(tabs)}
   ${platformCss(tabbed, platforms)}
   </style>
 </head>

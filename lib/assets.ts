@@ -69,14 +69,6 @@ function getYtDlpCommand(): { command: string; args: string[] } | null {
   return null;
 }
 
-function getFfprobeCommand(): string | null {
-  return commandExists("ffprobe") ? "ffprobe" : null;
-}
-
-function getFfmpegCommand(): string | null {
-  return commandExists("ffmpeg") ? "ffmpeg" : null;
-}
-
 function listCookieProfiles(): string[] {
   const candidates = [
     path.join(REPO_ROOT, ".chrome-cdp", "Default"),
@@ -84,10 +76,9 @@ function listCookieProfiles(): string[] {
     path.join(process.env.HOME || "", ".config", "google-chrome", "Default"),
     path.join(process.env.HOME || "", ".config", "chromium", "Default"),
   ];
-  return candidates.filter((candidate) => {
-    if (!candidate) return false;
-    return fs.existsSync(path.join(candidate, "Cookies"));
-  });
+  return candidates.filter((candidate) =>
+    fs.existsSync(path.join(candidate, "Cookies")),
+  );
 }
 
 function resolveVideoUrl(item: FeedItem, media: FeedMedia): string | null {
@@ -113,13 +104,12 @@ function shouldUseCookiesForVideo(item: FeedItem): boolean {
 }
 
 function probeVideoCodec(filePath: string): string | null {
-  const ffprobe = getFfprobeCommand();
-  if (!ffprobe) {
+  if (!commandExists("ffprobe")) {
     throw new Error("ffprobe is unavailable");
   }
   try {
     const output = childProcess.execFileSync(
-      ffprobe,
+      "ffprobe",
       [
         "-v",
         "error",
@@ -161,8 +151,7 @@ function ensureBrowserPlayableVideo(
 ): string {
   if (codec === null) throw new Error(`No video stream in ${filePath}`);
   if (["h264", "vp8", "vp9"].includes(codec)) return filePath;
-  const ffmpeg = getFfmpegCommand();
-  if (!ffmpeg) {
+  if (!commandExists("ffmpeg")) {
     throw new Error(`ffmpeg is unavailable for transcoding codec ${codec}`);
   }
 
@@ -172,7 +161,7 @@ function ensureBrowserPlayableVideo(
 
   try {
     childProcess.execFileSync(
-      ffmpeg,
+      "ffmpeg",
       [
         "-y",
         "-i",
@@ -243,7 +232,7 @@ async function downloadMediaVideo(
         useCookies: shouldUseCookiesForVideo(item),
       })
     : await download(url, prefix, assetsDir);
-  return downloaded && ensureBrowserPlayableVideo(downloaded);
+  return ensureBrowserPlayableVideo(downloaded);
 }
 
 function downloadVideoWithYtDlp(
@@ -303,13 +292,11 @@ function downloadVideoWithYtDlp(
 }
 
 async function download(
-  url: string | null | undefined,
+  url: string,
   prefix: string,
   assetsDir: string,
   existingFiles?: string[],
-): Promise<string | null> {
-  if (!url) return null;
-
+): Promise<string> {
   const hash = hashUrl(url);
   const needle = `${prefix}-${hash}.`;
   const existing = existingFiles?.find((name) => name.startsWith(needle));
@@ -385,19 +372,15 @@ async function downloadDocumentAssets(
 
   const jobs: Array<() => Promise<void>> = [];
   for (const item of clonedDocument.items) {
-    if (item.author?.profile_image_url) {
+    const profileImageUrl = item.author?.profile_image_url;
+    if (profileImageUrl) {
       jobs.push(() =>
         download(
-          item.author.profile_image_url,
+          profileImageUrl,
           `profile-${item.index}`,
           assetsDir,
           existingFiles,
         ).then((local) => {
-          if (!local) {
-            throw new Error(
-              `Failed to materialize author profile image for item ${item.index}`,
-            );
-          }
           item.author.profile_image_local = local;
         }),
       );
@@ -418,19 +401,15 @@ async function downloadDocumentAssets(
             }),
         );
       }
-      if (media.src) {
+      const mediaUrl = media.src;
+      if (mediaUrl) {
         jobs.push(() =>
           download(
-            media.src,
+            mediaUrl,
             `media-${item.index}-${index + 1}`,
             assetsDir,
             existingFiles,
           ).then((local) => {
-            if (!local) {
-              throw new Error(
-                `Failed to materialize media asset for item ${item.index}`,
-              );
-            }
             media.local_src = local;
           }),
         );
@@ -438,19 +417,15 @@ async function downloadDocumentAssets(
     }
     const cards = Array.isArray(item.cards) ? item.cards : [];
     for (const [index, card] of cards.entries()) {
-      if (card.image_url) {
+      const cardImageUrl = card.image_url;
+      if (cardImageUrl) {
         jobs.push(() =>
           download(
-            card.image_url,
+            cardImageUrl,
             `card-${item.index}-${index + 1}`,
             assetsDir,
             existingFiles,
           ).then((local) => {
-            if (!local) {
-              throw new Error(
-                `Failed to materialize card image for item ${item.index}`,
-              );
-            }
             card.image_local = local;
           }),
         );

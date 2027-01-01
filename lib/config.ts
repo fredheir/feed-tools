@@ -143,7 +143,6 @@ function normalizeSourcePreference(
   return {
     name: raw.name as FeedSourceName,
     enabled: toOptionalBoolean(raw.enabled),
-    default: toOptionalBoolean(raw.default),
     capture: normalizeCaptureConfig(raw.capture),
   };
 }
@@ -159,9 +158,7 @@ function normalizeRenderPreferences(value: unknown): RenderPreferences {
 function normalizeCurationPreferences(value: unknown): CurationPreferences {
   if (!isRecord(value)) return {};
   return {
-    default_mode: toOptionalString(value.default_mode) ?? undefined,
     preferred_categories: toStringArray(value.preferred_categories),
-    allow_multi_tab_views: toOptionalBoolean(value.allow_multi_tab_views),
     target_items_per_tab:
       typeof value.target_items_per_tab === "number"
         ? value.target_items_per_tab
@@ -178,10 +175,6 @@ function normalizeSummaryPreferences(value: unknown): SummaryPreferences {
     populate_on_request_only: toOptionalBoolean(value.populate_on_request_only),
     custom_instructions:
       toOptionalString(value.custom_instructions) ?? undefined,
-    purpose: toOptionalString(value.purpose) ?? undefined,
-    prefer_minimal_agent_writing: toOptionalBoolean(
-      value.prefer_minimal_agent_writing,
-    ),
   };
 }
 
@@ -359,9 +352,6 @@ export function parseConfigPayload(
       raw.user_preferences,
       configPath,
     ),
-    summary: isRecord(raw.summary)
-      ? { notes: toOptionalString(raw.summary.notes) ?? undefined }
-      : {},
   };
   CONFIG_BASE_DIR.set(config, path.dirname(path.resolve(configPath)));
   return config;
@@ -538,9 +528,8 @@ export function getSaveDir(
   sourceName: string | null = null,
 ): string {
   if (sourceName) {
-    return resolveConfigRelativePath(
-      getCaptureDefaults(config, sourceName).save_dir || defaultSaveDir(config),
-      config,
+    return (
+      getCaptureDefaults(config, sourceName).save_dir || defaultSaveDir(config)
     );
   }
 

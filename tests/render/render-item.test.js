@@ -51,6 +51,7 @@ describe("renderItemCard", () => {
     expect(html).toContain('src="feed-assets/video.mp4"');
     expect(html).toContain('poster="feed-assets/poster.jpg"');
     expect(html).toContain("Open on X");
+    expect(html).toContain('class="media-player"');
   });
 
   test("uses the correct platform label for non-x local videos", () => {
@@ -77,37 +78,7 @@ describe("renderItemCard", () => {
     expect(html).toContain("Open on TikTok");
   });
 
-  test("renders youtube watch items as local video players when available", () => {
-    const html = renderItemCard({
-      id: "youtube:1",
-      source: "youtube",
-      index: 1,
-      url: "https://www.youtube.com/watch?v=ZN4njIQcSR4",
-      author: { handle: "LastWeekTonight" },
-      content: { text: "Prediction Markets" },
-      stats: {},
-      media: [
-        {
-          media_kind: "video",
-          href: "https://www.youtube.com/watch?v=ZN4njIQcSR4",
-          src: "https://i.ytimg.com/vi/ZN4njIQcSR4/hq720.jpg",
-          local_src: "feed-assets/poster.jpg",
-          local_video_src: "feed-assets/video.mp4",
-          alt: "Prediction Markets",
-          source: "youtube",
-        },
-      ],
-      cards: [],
-      thread: {},
-    });
-
-    expect(html).toContain("<video");
-    expect(html).toContain('src="feed-assets/video.mp4"');
-    expect(html).toContain("Open on YouTube");
-    expect(html).toContain('class="media-player"');
-  });
-
-  test("renders youtube items without local video as linked thumbnails", () => {
+  test("renders youtube items without local video as an embedded player", () => {
     const html = renderItemCard({
       id: "youtube:short1",
       source: "youtube",

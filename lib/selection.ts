@@ -19,8 +19,6 @@ export interface MatchedRow {
   hits: number;
 }
 
-type SelectionSpec = string | string[];
-
 export function hasPositiveLimit(
   limit: number | null | undefined,
 ): limit is number {
@@ -68,12 +66,8 @@ function getItemStatsSummary(item: FeedItem): string {
   return `♡${stats.like ?? "0"} ⟲${stats.share ?? "0"} ▥${stats.view ?? "0"}`;
 }
 
-function normalizeSelectionSpec(spec: SelectionSpec): string[] {
-  if (Array.isArray(spec)) {
-    return spec.map((value) => String(value).trim()).filter(Boolean);
-  }
-
-  return String(spec || "")
+function normalizeSelectionSpec(spec: string): string[] {
+  return spec
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
@@ -167,7 +161,7 @@ export function buildClassificationPrompt(
 
 export function resolveSelectionList(
   document: FeedDocument,
-  spec: SelectionSpec,
+  spec: string,
 ): string[] {
   const tokens = normalizeSelectionSpec(spec);
   const allIds = document.items

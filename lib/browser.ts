@@ -18,7 +18,7 @@ const AGENT_BROWSER_IGNORED_WARNING_PATTERN =
   /^⚠ --args ignored: daemon already running\..*$/gm;
 const CDP_PROBE_TIMEOUT_MS = 2000;
 
-function agentBrowserCommand(): string {
+export function agentBrowserCommand(): string {
   const localBinary = path.resolve(
     import.meta.dirname,
     "..",

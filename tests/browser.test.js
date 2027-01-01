@@ -18,6 +18,7 @@ import {
   resolveChromeBin,
   assertSupportedChromeVersion,
 } from "../lib/chrome-runtime.ts";
+import { readServerPort } from "./helpers/server-port.mts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 
@@ -328,23 +329,7 @@ server.listen(0, "127.0.0.1", () => {
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `,
       ]);
-      const port = await new Promise((resolve, reject) => {
-        let payload = "";
-        let stderr = "";
-        server.stdout.on("data", (chunk) => {
-          payload += String(chunk);
-          const line = payload.split("\n")[0]?.trim();
-          if (line) resolve(line);
-        });
-        server.stderr.on("data", (chunk) => {
-          stderr += String(chunk);
-        });
-        server.once("error", reject);
-        server.once("exit", (code) => {
-          if (code)
-            reject(new Error(`probe server exited with ${code}: ${stderr}`));
-        });
-      });
+      const port = await readServerPort(server);
       try {
         const endpoint = `${protocol}://127.0.0.1:${port}/${protocol === "http" ? "json/version" : "devtools/browser"}`;
         const payload = readCdpVersionPayload(endpoint);
@@ -383,23 +368,7 @@ nonCdpServer.listen(0, "127.0.0.1", () => {
 });
 `,
     ]);
-    const port = await new Promise((resolve, reject) => {
-      let payload = "";
-      let stderr = "";
-      server.stdout.on("data", (chunk) => {
-        payload += String(chunk);
-        const line = payload.split("\n")[0]?.trim();
-        if (line) resolve(line);
-      });
-      server.stderr.on("data", (chunk) => {
-        stderr += String(chunk);
-      });
-      server.once("error", reject);
-      server.once("exit", (code) => {
-        if (code)
-          reject(new Error(`probe server exited with ${code}: ${stderr}`));
-      });
-    });
+    const port = await readServerPort(server);
 
     try {
       const probe = probeCdpEndpoint(String(port));
@@ -432,18 +401,7 @@ server.listen(0, "127.0.0.1", () => {
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `,
     ]);
-    const port = await new Promise((resolve, reject) => {
-      let payload = "";
-      server.stdout.on("data", (chunk) => {
-        payload += String(chunk);
-        const line = payload.split("\n")[0]?.trim();
-        if (line) resolve(Number(line));
-      });
-      server.once("error", reject);
-      server.once("exit", (code) => {
-        if (code) reject(new Error(`probe server exited with ${code}`));
-      });
-    });
+    const port = await readServerPort(server);
 
     try {
       await expect(
@@ -473,18 +431,7 @@ server.listen(0, "::1", () => {
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `,
     ]);
-    const port = await new Promise((resolve, reject) => {
-      let payload = "";
-      server.stdout.on("data", (chunk) => {
-        payload += String(chunk);
-        const line = payload.split("\n")[0]?.trim();
-        if (line) resolve(String(line));
-      });
-      server.once("error", reject);
-      server.once("exit", (code) => {
-        if (code) reject(new Error(`probe server exited with ${code}`));
-      });
-    });
+    const port = await readServerPort(server);
     const previousCdp = process.env.FEED_TOOLS_CDP;
     process.env.FEED_TOOLS_CDP = `http://[::1]:${port}`;
 
@@ -673,18 +620,7 @@ server.listen(0, "127.0.0.1", () => {
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `,
     ]);
-    const port = await new Promise((resolve, reject) => {
-      let payload = "";
-      server.stdout.on("data", (chunk) => {
-        payload += String(chunk);
-        const line = payload.split("\n")[0]?.trim();
-        if (line) resolve(Number(line));
-      });
-      server.once("error", reject);
-      server.once("exit", (code) => {
-        if (code) reject(new Error(`probe server exited with ${code}`));
-      });
-    });
+    const port = await readServerPort(server);
 
     try {
       await expect(

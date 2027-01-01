@@ -3,6 +3,7 @@ import path from "node:path";
 import { getBrowserStatus } from "../browser-status.ts";
 import { startBrowser } from "../browser-launch-service.ts";
 import { defaultChromeProfile } from "../chrome-runtime.ts";
+import { isRecord, toOptionalBoolean } from "../coerce.ts";
 import {
   type ConfigReadResult,
   type ConfigWriteResult,
@@ -58,10 +59,6 @@ let outputMode: OutputMode = "jsonl";
 
 class InvalidParamsError extends Error {}
 
-function isRecord(value: unknown): value is JsonRecord {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
-
 function asArgs(value: unknown): JsonRecord {
   return isRecord(value) ? value : {};
 }
@@ -79,10 +76,6 @@ function stringValue(value: unknown): string | undefined {
 function numberValue(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   return value;
-}
-
-function booleanValue(value: unknown): boolean | undefined {
-  return typeof value === "boolean" ? value : undefined;
 }
 
 function stringList(value: unknown): string[] {
@@ -175,7 +168,7 @@ function writeConfig(args: JsonRecord): JsonValue {
     writeConfigFromPreferences({
       targetPath,
       templatePath: defaultConfigTemplatePath(targetPath, DEFAULT_WORKDIR),
-      overwrite: booleanValue(args.overwrite) === true,
+      overwrite: toOptionalBoolean(args.overwrite) === true,
       sources: args.sources,
       browser: args.browser,
       render: args.render,
@@ -254,8 +247,8 @@ const TOOLS: McpToolDefinition[] = [
                 (port): port is number => typeof port === "number",
               )
             : undefined,
-          configure: booleanValue(args.write_config) === true,
-          forceConfig: booleanValue(args.force_config) === true,
+          configure: toOptionalBoolean(args.write_config) === true,
+          forceConfig: toOptionalBoolean(args.force_config) === true,
           configPath: configPath(args),
         }),
       ),
@@ -290,7 +283,7 @@ const TOOLS: McpToolDefinition[] = [
           profileDir: profileDir(args),
           chromeBin: stringValue(args.chrome_bin),
           urls: stringList(args.urls),
-          reuseExisting: booleanValue(args.reuse_existing),
+          reuseExisting: toOptionalBoolean(args.reuse_existing),
         }),
       ),
   },
@@ -318,7 +311,7 @@ const TOOLS: McpToolDefinition[] = [
         cdpPort: numberValue(args.cdp_port),
         profileDir: resolvedProfileDir,
         urls: Object.values(openedUrls),
-        reuseExisting: booleanValue(args.reuse_existing),
+        reuseExisting: toOptionalBoolean(args.reuse_existing),
       });
       const auth = getSigninStatus(sources, resolvedProfileDir);
       return {

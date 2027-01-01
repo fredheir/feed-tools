@@ -1,19 +1,6 @@
 import type { SourceManifest } from "../../lib/source-manifest.ts";
+import type { FeedItem } from "../../lib/types.ts";
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
-
-type LinkedInScoredCandidate = {
-  source_item_id?: string | null;
-  content?: { text?: string | null } | null;
-  author?: { handle?: string | null } | null;
-  stats?: {
-    reply?: string | number | null;
-    share?: string | number | null;
-    like?: string | number | null;
-    view?: string | number | null;
-  } | null;
-  media?: unknown[] | null;
-  cards?: unknown[] | null;
-};
 
 function extractLinkedInSourceItemId(
   url: string | null | undefined,
@@ -40,11 +27,11 @@ function extractLinkedInSourceItemId(
   }
 }
 
-function isLinkedInItemWorthKeeping(item: LinkedInScoredCandidate): boolean {
+function isLinkedInItemWorthKeeping(item: FeedItem): boolean {
   if (item.source_item_id) return true;
-  const text = String(item?.content?.text || "").trim();
-  const author = String(item?.author?.handle || "").trim();
-  const stats = item?.stats || {};
+  const text = item.content.text.trim();
+  const author = (item.author.handle || "").trim();
+  const { stats } = item;
   const engagementSignals = [
     stats.reply,
     stats.share,
@@ -57,8 +44,8 @@ function isLinkedInItemWorthKeeping(item: LinkedInScoredCandidate): boolean {
   if (text.length >= 40) score += 3;
   else if (text.length >= 15) score += 1;
   if (engagementSignals > 0) score += 1;
-  if (Array.isArray(item?.media) && item.media.length > 0) score += 1;
-  if (Array.isArray(item?.cards) && item.cards.length > 0) score += 1;
+  if (item.media.length > 0) score += 1;
+  if (item.cards.length > 0) score += 1;
 
   if (/^Feed post\b/i.test(text)) score -= 2;
   if (/loves this/i.test(text)) score -= 2;
@@ -235,7 +222,6 @@ function buildExtractionScript(limit: number): string {
         line === "Promoted" ||
         /•\\s*(1st|2nd|3rd)/i.test(line) ||
         /^\\d+[smhdwy]\\s*[•.]?$/i.test(line) ||
-        /^•\\s*(1st|2nd|3rd)$/i.test(line) ||
         /followers?$/i.test(line) ||
         /and \\d+ others (reacted|commented|reposted)/i.test(line) ||
         /loves this$/i.test(line) ||
@@ -248,20 +234,15 @@ function buildExtractionScript(limit: number): string {
         ACTION_LABELS.includes(line) ||
         /^\\d[\\d,.KkMm]*\\s+reactions?$/i.test(line) ||
         /^\\d[\\d,.KkMm]*\\s+comments?$/i.test(line) ||
-        /^\\d[\\d,.KkMm]*\\s+reposts?$/i.test(line) ||
-        line === "Send"
+        /^\\d[\\d,.KkMm]*\\s+reposts?$/i.test(line)
       );
     }
 
     function getAuthorName(root, permalinkUrl, promoted) {
       const preferCompany = promoted || isCompanyPostsUrl(permalinkUrl);
-      const authorLink = promoted
-        ? chooseCompanyLikeLink(root, permalinkUrl) ||
-          chooseAuthorLink(root, permalinkUrl)
-        : preferCompany
-          ? chooseCompanyLikeLink(root, permalinkUrl) ||
-            chooseAuthorLink(root, permalinkUrl)
-        : chooseAuthorLink(root, permalinkUrl);
+      const authorLink =
+        (preferCompany && chooseCompanyLikeLink(root, permalinkUrl)) ||
+        chooseAuthorLink(root, permalinkUrl);
       const authorLines = linesOf(authorLink);
       const authorFromLink = authorLines.find(
         (line) => line.length > 1 && !isHeaderLine(line),
@@ -426,19 +407,7 @@ function buildExtractionScript(limit: number): string {
         stats,
         media,
         cards,
-        thread: {
-          has_thread_line: false,
-          thread_line_height: null,
-          thread_line_x: null,
-          child_candidate_index: null,
-          child_candidate_handle: null,
-          child_candidate_url: null,
-          relationship_confidence: null,
-        },
         embedded_links: embeddedLinks,
-        platform: {
-          promoted,
-        },
       };
     }
 

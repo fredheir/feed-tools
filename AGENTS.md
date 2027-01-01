@@ -159,7 +159,7 @@ feed-render  [input-json] [output-html] [--pick rows|all] [--tab] [--summary TEX
 - Use `feed-classify --category Label:rows` to write category assignments back into sqlite
 - Category assignment requires manual reasoning by the (sub)agent(s). Read the uncategorized rows and assign explicit categories deliberately.
 - Use ADs for sponsored-feeling promos, growth bait, product pushing, marked ads, anything that appears to be a promotion or marketing.
-- `feed-render` groups by category by default, applies the default mask if present, accepts optional subset and summary flags directly, writes HTML, and opens it
+- `feed-render` groups by category by default, accepts optional subset and summary flags directly, writes HTML, and opens it
 - `--tab` toggles category selectors on; without `--tab`, items are grouped by category inline in a single feed
 - Default paths:
   `feed-curate` writes `./var/feed.json`

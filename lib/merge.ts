@@ -12,12 +12,6 @@ type MergeableFeedItem = FeedItem & {
   capture_count?: number | null;
 };
 
-function stableItemKey(item: FeedItem): string {
-  return getPreferredItemKey(item, {
-    index: item.index,
-  });
-}
-
 // A new value replaces the stored one unless the new capture left it empty.
 function mergeFields<T extends object>(oldValue: T, newValue: T): T {
   const captured = Object.entries(newValue ?? {}).filter(
@@ -100,13 +94,15 @@ export function mergeDocuments(
   newDocument: FeedDocument,
 ): { document: FeedDocument; addedIds: string[]; capturedKeys: Set<string> } {
   const previous = oldDocument?.items ?? [];
-  const oldByKey = new Map(previous.map((item) => [stableItemKey(item), item]));
+  const oldByKey = new Map(
+    previous.map((item) => [getPreferredItemKey(item), item]),
+  );
   const items: FeedItem[] = [];
   const addedIds: string[] = [];
   const capturedKeys = new Set<string>();
 
   for (const item of newDocument.items) {
-    const key = stableItemKey(item);
+    const key = getPreferredItemKey(item);
     const oldItem = oldByKey.get(key);
     const merged = oldItem
       ? mergeItem(oldItem, item, newDocument.captured_at)
@@ -117,7 +113,7 @@ export function mergeDocuments(
   }
 
   for (const item of previous) {
-    if (capturedKeys.has(stableItemKey(item))) continue;
+    if (capturedKeys.has(getPreferredItemKey(item))) continue;
     items.push(
       normalizeRetainedItem(
         item,

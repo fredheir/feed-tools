@@ -10,7 +10,6 @@ export function isInstagramProfileUrl(url: string | null | undefined): boolean {
   const handle = parsed.pathname.match(/^\/([^/?#]+)\/?$/)?.[1];
   if (!handle) return false;
   return ![
-    "",
     "accounts",
     "about",
     "api",
