@@ -144,6 +144,26 @@ describe("sqlite store", () => {
         },
       },
     });
+
+    persistSourceDocument(saveDir, {
+      sourceName: "x",
+      document: { ...document, captured_at: "2026-04-04T10:00:00Z" },
+    });
+    const db = new DatabaseSync(getDatabasePath(saveDir));
+    try {
+      expect(
+        db
+          .prepare(
+            `SELECT first_seen_at, last_seen_at FROM items WHERE item_id = ?`,
+          )
+          .get("x:1"),
+      ).toEqual({
+        first_seen_at: "2026-04-03T10:00:00Z",
+        last_seen_at: "2026-04-04T10:00:00Z",
+      });
+    } finally {
+      db.close();
+    }
   });
 
   test("normalizes stored documents at the sqlite boundary", () => {

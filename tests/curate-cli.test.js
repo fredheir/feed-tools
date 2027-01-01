@@ -166,14 +166,16 @@ describe("feed-curate", () => {
         "--source",
         "x",
         "--matches",
-        "iran,oil,war",
+        "iran,oil",
+        "--matches",
+        "war",
       ],
       configPath,
     );
 
     expect(stdout).toContain("x:5");
     expect(stdout).not.toContain("x:6");
-    expect(stdout).toContain("hits:");
+    expect(stdout).toContain("hits:3");
   });
 
   test("applies --limit per source before combining multi-source output", () => {

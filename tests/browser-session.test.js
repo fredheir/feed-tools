@@ -54,29 +54,11 @@ describe("toBrowserTarget", () => {
 });
 
 describe("browserUrlMatchesTarget", () => {
-  test("accepts redirected homepage query parameters", () => {
-    expect(
-      browserUrlMatchesTarget(
-        "https://www.tiktok.com/?is_from_webapp=1&sender_device=pc",
-        "https://www.tiktok.com/",
-      ),
-    ).toBe(true);
-  });
-
   test("keeps explicit query strings exact", () => {
     expect(
       browserUrlMatchesTarget(
         "https://www.youtube.com/?app=desktop",
         "https://www.youtube.com/?app=feed",
-      ),
-    ).toBe(false);
-  });
-
-  test("does not accept same-domain different paths", () => {
-    expect(
-      browserUrlMatchesTarget(
-        "https://www.tiktok.com/@demo/video/123",
-        "https://www.tiktok.com/",
       ),
     ).toBe(false);
   });

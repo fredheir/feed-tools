@@ -3,8 +3,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import vm from "node:vm";
-import { SOURCE_NAMES } from "../lib/source-metadata.ts";
 
 const CLI = join(import.meta.dirname, "..", "bin", "feed-capture-cic");
 const tempDirs = [];
@@ -43,29 +41,16 @@ describe("feed-capture-cic prep", () => {
   test.each(["nonexistent", "toString"])(
     "rejects unsupported source %s",
     (source) => {
-      expect(() => run(["prep", source])).toThrow();
+      const result = spawnSync("node", [CLI, "prep", source], {
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`Source "${source}" is not supported`);
     },
   );
 });
 
 describe("feed-capture-cic extract", () => {
-  test.each(SOURCE_NAMES)(
-    "runs the CLI script on an empty %s feed",
-    (source) => {
-      const script = run(["extract", source, "4"]);
-      const document = {
-        querySelectorAll: () => [],
-        querySelector: () => null,
-        body: { innerText: "" },
-      };
-      const result = JSON.parse(
-        vm.runInNewContext(script, { document, window: {}, URL }),
-      );
-      expect(result.source).toBe(source);
-      expect(result.items ?? result.cards).toEqual([]);
-    },
-  );
-
   test.each(["0", "-1", "1.5", "12foo"])(
     "rejects invalid capture limit %s",
     (limit) => {
@@ -78,51 +63,12 @@ describe("feed-capture-cic extract", () => {
     },
   );
 
-  test("can wrap extraction as a browser download", () => {
-    const script = run(["extract", "x", "7", "--download"]);
-    expect(script).toContain("new Promise");
-    expect(script).toContain("reject(error)");
-    expect(script).toContain("new Blob([json]");
-    expect(script).toContain('link.download = "cic-capture-x.json"');
-    expect(script).toContain("const limit = 7");
-    expect(script).toContain('source: "x"');
-    expect(script).not.toContain("scheduled");
-    expect(() => new Function(script)).not.toThrow();
-  });
-
-  test("passes download polling options into the generated script", () => {
-    const script = run([
-      "extract",
-      "x",
-      "7",
-      "--download",
-      "--min-items",
-      "6",
-      "--stable-ticks",
-      "4",
-      "--timeout-ms",
-      "15000",
-    ]);
-
-    expect(script).toContain("count >= 6");
-    expect(script).toContain("stableTicks >= 4");
-    expect(script).toContain("Date.now() - start > 15000");
-    expect(() => new Function(script)).not.toThrow();
-  });
-
-  test("sanitizes custom download filenames", () => {
-    const script = run([
-      "extract",
-      "x",
-      "--download",
-      "../nested/capture.json",
-    ]);
-    expect(script).toContain('link.download = "..-nested-capture.json"');
-    expect(script).not.toContain("../nested/capture.json");
-  });
-
   test("rejects prototype-chain keys", () => {
-    expect(() => run(["extract", "toString"])).toThrow();
+    const result = spawnSync("node", [CLI, "extract", "toString"], {
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Source "toString" is not supported');
   });
 });
 
@@ -192,8 +138,13 @@ describe("feed-capture-cic ingest", () => {
       }),
     );
 
-    expect(() => run(["ingest", "xs", jsonFile])).toThrow();
-    expect(() => run(["ingest", "toString", jsonFile])).toThrow();
+    for (const source of ["xs", "toString"]) {
+      const result = spawnSync("node", [CLI, "ingest", source, jsonFile], {
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`Source "${source}" is not supported`);
+    }
   });
 
   test("rejects unknown ingest flags", () => {

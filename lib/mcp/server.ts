@@ -374,7 +374,7 @@ const TOOLS: McpToolDefinition[] = [
   },
 ];
 
-export function listMcpTools(): Array<Omit<McpToolDefinition, "handler">> {
+function listMcpTools(): Array<Omit<McpToolDefinition, "handler">> {
   return TOOLS.map(({ handler: _handler, ...tool }) => tool);
 }
 

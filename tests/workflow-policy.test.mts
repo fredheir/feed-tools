@@ -41,16 +41,18 @@ function jobBody(workflow: string, jobName: string): string {
 
 describe("workflow Bun provisioning", () => {
   it("pins Bun and installs replacements without a writable global npm prefix", () => {
+    let checked = 0;
     for (const name of readdirSync(
       path.join(repoRoot, ".github", "workflows"),
     )) {
       const workflow = readWorkflow(name);
       for (const step of workflow.split(/^      - /m)) {
-        if (step.includes("uses: oven-sh/setup-bun@")) {
-          expect(step, name).toContain('bun-version: "1.4.4"');
+        if (
+          !/uses:\s*\S*bun|bun_target=|npm install[^\n]*\bbun\b/i.test(step)
+        ) {
+          continue;
         }
-        if (!step.includes("bun_target=")) continue;
-
+        checked += 1;
         expect(step, name).toContain("bun_target=1.4.4");
         expect(step, name).toContain('bun_prefix="$RUNNER_TEMP/bun"');
         expect(step, name).toContain(
@@ -63,6 +65,7 @@ describe("workflow Bun provisioning", () => {
         expect(step, name).toContain('test "$(bun --version)" = "$bun_target"');
       }
     }
+    expect(checked).toBeGreaterThan(0);
   });
 });
 
