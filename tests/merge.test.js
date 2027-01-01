@@ -182,6 +182,11 @@ describe("mergeDocuments", () => {
       "x:a",
       "x:c",
     ]);
+    expect(resolveSelectionList(document, "3,1,all")).toEqual([
+      "x:c",
+      "x:a",
+      "x:b",
+    ]);
     expect(resolveSelectionList(document, "all")).toEqual([
       "x:a",
       "x:b",

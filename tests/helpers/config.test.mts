@@ -399,6 +399,9 @@ describe("config helpers", () => {
       const config = loadOptionalConfig();
       if (!config) throw new Error("Expected workdir template config");
       expect(getEnabledSourceNames(config)).toEqual(["youtube"]);
+      expect(
+        getCaptureDefaults(config, "youtube").default_limit,
+      ).toBeUndefined();
       expect(getSaveDir(config, "youtube")).toBe(
         path.join(workdir, "var", "feed-archive"),
       );

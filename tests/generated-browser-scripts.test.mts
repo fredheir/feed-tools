@@ -2,14 +2,63 @@ import vm from "node:vm";
 import { describe, expect, test } from "vitest";
 
 import { execFileSync } from "node:child_process";
+import { SOURCE_NAMES } from "../lib/source-metadata.ts";
 import { readFixture } from "./helpers/cli-config.mts";
 // Exercise the published CLI. A test bundler rewrites imports in serialized helpers.
-function getExtractionScript(source: string, limit: number) {
+function getExtractionScript(
+  source: string,
+  limit: number,
+  extraArgs: string[] = [],
+) {
   return execFileSync(
     process.execPath,
-    ["bin/feed-capture-cic", "extract", source, String(limit)],
+    ["bin/feed-capture-cic", "extract", source, String(limit), ...extraArgs],
     { encoding: "utf8" },
   );
+}
+
+function runDownloadScript(
+  script: string,
+  querySelectorAll: (selector: string) => unknown[],
+) {
+  const link = {
+    download: "",
+    style: {},
+    clicked: 0,
+    click() {
+      this.clicked += 1;
+    },
+    remove() {},
+  };
+  const timers: Array<() => void> = [];
+  let now = 0;
+  class FakeDate extends Date {
+    static override now = () => now;
+  }
+  class FakeURL extends URL {
+    static override createObjectURL = () => "blob:test";
+    static override revokeObjectURL = () => {};
+  }
+  const promise = vm.runInNewContext(script, {
+    document: {
+      querySelectorAll,
+      createElement: () => link,
+      body: { appendChild() {} },
+    },
+    window: {},
+    URL: FakeURL,
+    Blob,
+    Date: FakeDate,
+    setTimeout: (fn: () => void) => timers.push(fn),
+  }) as Promise<string>;
+  return {
+    promise,
+    link,
+    tick(advanceMs = 0) {
+      now += advanceMs;
+      timers.shift()?.();
+    },
+  };
 }
 
 interface FacebookStubLink {
@@ -93,6 +142,83 @@ function runFacebookExtractionScript(articles: FacebookStubArticle[]): {
 }
 
 describe("generated browser extraction scripts", () => {
+  test.each(SOURCE_NAMES)(
+    "runs the CLI script on an empty %s feed",
+    (source) => {
+      const result = JSON.parse(
+        vm.runInNewContext(getExtractionScript(source, 4), {
+          document: {
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            body: { innerText: "" },
+          },
+          window: {},
+          URL,
+        }) as string,
+      );
+      expect(result.source).toBe(source);
+      expect(result.items ?? result.cards).toEqual([]);
+    },
+  );
+
+  test("download script polls for minItems and stable ticks, sanitizes filename, and clicks", async () => {
+    const script = getExtractionScript("x", 1, [
+      "--download",
+      "../nested/capture.json",
+      "--min-items",
+      "2",
+      "--stable-ticks",
+      "2",
+    ]);
+    const counts = [1, 1, 1, 2, 2, 2];
+    const empty = {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      innerText: "",
+    };
+    const ctx = runDownloadScript(script, (selector) =>
+      selector === "article"
+        ? Array.from({ length: counts.shift() ?? 2 }, () => empty)
+        : [],
+    );
+
+    for (let i = 0; i < 5; i += 1) {
+      expect(ctx.link.clicked).toBe(0);
+      ctx.tick();
+    }
+    expect(JSON.parse(await ctx.promise)).toMatchObject({
+      ok: true,
+      filename: "..-nested-capture.json",
+    });
+    expect(ctx.link).toMatchObject({
+      download: "..-nested-capture.json",
+      clicked: 1,
+    });
+  });
+
+  test("download script fires on timeout with default filename and rejects on errors", async () => {
+    const script = getExtractionScript("x", 7, [
+      "--download",
+      "--timeout-ms",
+      "500",
+    ]);
+    const timedOut = runDownloadScript(script, () => []);
+    timedOut.tick(600);
+    expect(timedOut.link).toMatchObject({
+      download: "cic-capture-x.json",
+      clicked: 1,
+    });
+    await timedOut.promise;
+
+    let calls = 0;
+    const failed = runDownloadScript(script, () => {
+      if (++calls > 2) throw new Error("dom unavailable");
+      return [];
+    });
+    failed.tick(600);
+    await expect(failed.promise).rejects.toThrow("dom unavailable");
+  });
+
   test("TikTok reads hydrated data into normalized items and respects the requested limit", () => {
     const entries = JSON.parse(readFixture("tiktok", "universal-items.json"));
     const runTikTok = (limit: number) =>
