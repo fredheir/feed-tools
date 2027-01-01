@@ -1,7 +1,31 @@
 import type { SourceManifest } from "../../lib/source-manifest.ts";
 import { buildBrowserRuntimeScript } from "../browser-runtime/core.ts";
 import { instagramPostId } from "../../lib/item-shape.ts";
-import { isInstagramProfileUrl } from "./parse.ts";
+
+export function isInstagramProfileUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  if (!URL.canParse(url, "https://www.instagram.com")) return false;
+  const parsed = new URL(url, "https://www.instagram.com");
+  if (
+    !/^https?:$/.test(parsed.protocol) ||
+    !/(^|\.)instagram\.com$/.test(parsed.hostname)
+  )
+    return false;
+  const handle = parsed.pathname.match(/^\/([^/?#]+)\/?$/)?.[1];
+  if (!handle) return false;
+  return ![
+    "accounts",
+    "about",
+    "api",
+    "developer",
+    "direct",
+    "explore",
+    "legal",
+    "reels",
+    "stories",
+    "web",
+  ].includes(handle.toLowerCase());
+}
 
 function instagramIsCountLike(value: unknown): boolean {
   return /^\d[\d,.KkMm]*$/.test(

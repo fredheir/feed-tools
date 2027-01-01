@@ -197,21 +197,10 @@ function buildExtractionScript(limit: number): string {
       ]);
     }
 
-    function chooseAuthorLink(root, permalinkUrl) {
-      const links = Array.from(root.querySelectorAll("a[href]"));
-      return links.find((link) => {
+    function chooseProfileLink(root, permalinkUrl, pattern) {
+      return Array.from(root.querySelectorAll("a[href]")).find((link) => {
         const href = link.href || "";
-        if (!href || href === permalinkUrl) return false;
-        return /\\/in\\/|\\/company\\/|\\/school\\//.test(href) && textOf(link).length > 0;
-      }) || null;
-    }
-
-    function chooseCompanyLikeLink(root, permalinkUrl) {
-      const links = Array.from(root.querySelectorAll("a[href]"));
-      return links.find((link) => {
-        const href = link.href || "";
-        if (!href || href === permalinkUrl) return false;
-        return /\\/company\\/|\\/school\\//.test(href) && textOf(link).length > 0;
+        return href && href !== permalinkUrl && pattern.test(href) && textOf(link).length > 0;
       }) || null;
     }
 
@@ -241,8 +230,8 @@ function buildExtractionScript(limit: number): string {
     function getAuthorName(root, permalinkUrl, promoted) {
       const preferCompany = promoted || isCompanyPostsUrl(permalinkUrl);
       const authorLink =
-        (preferCompany && chooseCompanyLikeLink(root, permalinkUrl)) ||
-        chooseAuthorLink(root, permalinkUrl);
+        (preferCompany && chooseProfileLink(root, permalinkUrl, /\\/company\\/|\\/school\\//)) ||
+        chooseProfileLink(root, permalinkUrl, /\\/in\\/|\\/company\\/|\\/school\\//);
       const authorLines = linesOf(authorLink);
       const authorFromLink = authorLines.find(
         (line) => line.length > 1 && !isHeaderLine(line),
@@ -393,7 +382,7 @@ function buildExtractionScript(limit: number): string {
 
       return {
         source: "linkedin",
-        source_item_id: url ? (${extractLinkedInSourceItemId.toString()})(url) : null,
+        source_item_id: extractLinkedInSourceItemId(url),
         index: idx + 1,
         url,
         author: {
@@ -423,6 +412,7 @@ function buildExtractionScript(limit: number): string {
       items,
     });
     `,
+    [extractLinkedInSourceItemId],
   );
 }
 

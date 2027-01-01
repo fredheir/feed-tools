@@ -7,8 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import packageManifest from "../package.json" with { type: "json" };
 import { startBrowser } from "../lib/browser-launch-service.ts";
-import { probeCdpEndpoint } from "../lib/browser.ts";
 import { assertChromeBinaryVersion } from "../lib/chrome-runtime.ts";
+import { requireArgValue } from "../lib/cli-args.ts";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
 const localPrefix = path.join(rootDir, ".local");
@@ -47,10 +47,7 @@ function parseArgs(argv) {
       continue;
     }
     if (arg === "--cdp") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("--")) {
-        throw new Error("Missing value for --cdp");
-      }
+      const value = requireArgValue(argv, index, arg);
       if (!/^\d+$/.test(value)) throw new Error(`Invalid --cdp port: ${value}`);
       cdpPort = value;
       index += 1;
@@ -203,11 +200,6 @@ function ensureFfmpeg() {
 }
 
 async function launchWorkspaceChrome(cdpPort) {
-  if (probeCdpEndpoint(cdpPort).ok) {
-    throw new Error(
-      `CDP port ${cdpPort} is already in use; choose another port with --cdp`,
-    );
-  }
   await startBrowser({
     cdp: cdpPort,
     chromeBin,

@@ -36,6 +36,12 @@ function buildExtractionScript(limit: number): string {
       return text || null;
     }
 
+    function cleanBidiText(node) {
+      return textOf(node)
+        .replace(/\\u202a|\\u202c|\\u2066|\\u2067|\\u2068|\\u2069/g, "")
+        .trim();
+    }
+
     function getAuthorLinks(item, postUrl) {
       const links = Array.from(item.querySelectorAll('a[href]'));
       const profileLinks = links.filter((link) => {
@@ -44,12 +50,11 @@ function buildExtractionScript(limit: number): string {
       });
       return {
         handleLink:
-          profileLinks.find((link) =>
-            textOf(link).replace(/\\u202a|\\u202c|\\u2066|\\u2067|\\u2068|\\u2069/g, "").trim().startsWith("@"),
-          ) || null,
+          profileLinks.find((link) => cleanBidiText(link).startsWith("@")) ||
+          null,
         displayLink:
           profileLinks.find((link) => {
-            const text = textOf(link).replace(/\\u202a|\\u202c|\\u2066|\\u2067|\\u2068|\\u2069/g, "").trim();
+            const text = cleanBidiText(link);
             return text && !text.startsWith("@");
           }) || null,
       };
@@ -118,20 +123,14 @@ function buildExtractionScript(limit: number): string {
       .map((item, idx) => {
         const postUrl = getPostUrl(item);
         const authorLinks = getAuthorLinks(item, postUrl);
-        const handle = textOf(authorLinks.handleLink)
-          .replace(/\\u202a|\\u202c|\\u2066|\\u2067|\\u2068|\\u2069/g, "")
-          .trim() || null;
-        const displayName = textOf(authorLinks.displayLink)
-          .replace(/\\u202a|\\u202c|\\u2066|\\u2067|\\u2068|\\u2069/g, "")
-          .trim() || null;
-        const avatarUrl =
-          item.querySelector('[data-testid="userAvatarImage"] img[src]')?.currentSrc ||
-          item.querySelector('[data-testid="userAvatarImage"] img[src]')?.src ||
-          null;
+        const handle = cleanBidiText(authorLinks.handleLink) || null;
+        const displayName = cleanBidiText(authorLinks.displayLink) || null;
+        const avatarImg = item.querySelector('[data-testid="userAvatarImage"] img[src]');
+        const avatarUrl = avatarImg?.currentSrc || avatarImg?.src || null;
         const embeddedLinks = getEmbeddedLinks(item, postUrl);
         return {
           source: "bluesky",
-          source_item_id: postUrl ? (${extractBlueskySourceItemId.toString()})(postUrl) : null,
+          source_item_id: extractBlueskySourceItemId(postUrl),
           index: idx + 1,
           url: postUrl,
           author: {
@@ -162,6 +161,7 @@ function buildExtractionScript(limit: number): string {
       items,
     });
     `,
+    [extractBlueskySourceItemId],
   );
 }
 

@@ -9,9 +9,7 @@ import {
   defaultConfigTemplatePath,
   findConfigTemplatePath,
   getAssetsDir,
-  getCaptureBrowserOptions,
   getCaptureDefaults,
-  getCurationPreferences,
   getEnabledSourceNames,
   parseConfigPayload,
   readConfigDocument,
@@ -69,15 +67,8 @@ describe("config helpers", () => {
       default_limit: 20,
       browser: { session: "feed-x" },
     });
-    expect(getCaptureBrowserOptions(config, "x")).toEqual({
-      session: "feed-x",
-    });
     expect(getSaveDir(config, "x")).toBe(path.join(repoRoot, "var/x-archive"));
     expect(getSaveDir(config)).toBe(path.join(repoRoot, "var/x-archive"));
-    expect(getCurationPreferences(config)).toEqual({
-      fallback_category: "Other",
-      preferred_categories: ["Coding"],
-    });
   });
 
   test("normalizes explicit and legacy save-dir requests", () => {
@@ -236,7 +227,7 @@ describe("config helpers", () => {
       configPath,
     );
 
-    expect(getCaptureBrowserOptions(config, "x")).toMatchObject({
+    expect(getCaptureDefaults(config, "x").browser).toMatchObject({
       profile: path.join(workdir, "profiles", "chrome-profile"),
       statePath: path.join(workdir, "state/x.json"),
       executablePath: "/opt/chrome/chrome",
@@ -264,7 +255,7 @@ describe("config helpers", () => {
       "/tmp/config.json",
     );
 
-    expect(getCaptureBrowserOptions(config, "x")).toMatchObject({
+    expect(getCaptureDefaults(config, "x").browser).toMatchObject({
       cdp: "9222",
       session: "123",
       profile: "/tmp/false",
@@ -282,7 +273,6 @@ describe("config helpers", () => {
     });
     expect(getEnabledSourceNames(config)).toEqual([]);
     expect(getCaptureDefaults(config, "x")).toEqual({ browser: {} });
-    expect(getCurationPreferences(config)).toEqual({});
   });
 
   test("example config leaves browser capture on auto-connect bootstrap path", () => {
@@ -293,7 +283,7 @@ describe("config helpers", () => {
 
     expect(getEnabledSourceNames(config)).toContain("x");
     for (const sourceName of getEnabledSourceNames(config)) {
-      const browserOptions = getCaptureBrowserOptions(config, sourceName);
+      const browserOptions = getCaptureDefaults(config, sourceName).browser;
       expect(browserOptions.cdp).toBeNull();
       expect(normalizeBrowserOptions(browserOptions)).toMatchObject({
         autoConnect: true,

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { requireArgValue } from "../cli-args.ts";
 import { defaultChromeProfile } from "../chrome-runtime.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
@@ -21,14 +22,6 @@ function usage(): never {
   process.exit(0);
 }
 
-function requireValue(argv: string[], index: number, flag: string): string {
-  const value = argv[index + 1];
-  if (!value || value.startsWith("--")) {
-    throw new Error(`Missing value for ${flag}`);
-  }
-  return value;
-}
-
 function parseArgs(argv: string[]): ParsedArgs {
   const args: ParsedArgs = {
     client: "generic",
@@ -42,22 +35,22 @@ function parseArgs(argv: string[]): ParsedArgs {
     if (arg === "--") continue;
     if (arg === "-h" || arg === "--help") usage();
     if (arg === "--client") {
-      args.client = requireValue(argv, index, arg);
+      args.client = requireArgValue(argv, index, arg);
       index += 1;
       continue;
     }
     if (arg === "--workdir") {
-      args.workdir = path.resolve(requireValue(argv, index, arg));
+      args.workdir = path.resolve(requireArgValue(argv, index, arg));
       index += 1;
       continue;
     }
     if (arg === "--cdp") {
-      args.cdp = requireValue(argv, index, arg);
+      args.cdp = requireArgValue(argv, index, arg);
       index += 1;
       continue;
     }
     if (arg === "--profile") {
-      args.profile = path.resolve(requireValue(argv, index, arg));
+      args.profile = path.resolve(requireArgValue(argv, index, arg));
       index += 1;
       continue;
     }

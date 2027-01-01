@@ -263,9 +263,8 @@ export function writeConfigFromPreferences({
     if (!name) continue;
     const spec = sourceSpecByName.get(name);
     if (requestedSources.size > 0) source.enabled = requestedSources.has(name);
-    if (spec) {
-      if (typeof spec.enabled === "boolean") source.enabled = spec.enabled;
-      if (typeof spec.default === "boolean") source.default = spec.default;
+    if (spec && typeof spec.enabled === "boolean") {
+      source.enabled = spec.enabled;
     }
     const capture = isRecord(source.capture) ? source.capture : {};
     source.capture = capture;
@@ -357,10 +356,6 @@ export function parseConfigPayload(
   return config;
 }
 
-function getConfigPath(): string {
-  return resolveConfigPath(null);
-}
-
 function configBaseDir(config: FeedConfig): string {
   return CONFIG_BASE_DIR.get(config) ?? REPO_ROOT;
 }
@@ -384,26 +379,23 @@ function resolveConfigRelativePath(
     : path.resolve(configBaseDir(config), candidate);
 }
 
+function resolveOptionalBrowserPath(
+  value: string | null | undefined,
+  config: FeedConfig,
+): string | null | undefined {
+  if (value === null) return null;
+  return resolveConfigRelativePath(value, config) || value;
+}
+
 function resolveConfigRelativeBrowserPaths(
   browser: FeedBrowserConfig,
   config: FeedConfig,
 ): FeedBrowserConfig {
   return {
     ...browser,
-    profile:
-      browser.profile === null
-        ? null
-        : resolveConfigRelativePath(browser.profile, config) || browser.profile,
-    statePath:
-      browser.statePath === null
-        ? null
-        : resolveConfigRelativePath(browser.statePath, config) ||
-          browser.statePath,
-    executablePath:
-      browser.executablePath === null
-        ? null
-        : resolveConfigRelativePath(browser.executablePath, config) ||
-          browser.executablePath,
+    profile: resolveOptionalBrowserPath(browser.profile, config),
+    statePath: resolveOptionalBrowserPath(browser.statePath, config),
+    executablePath: resolveOptionalBrowserPath(browser.executablePath, config),
   };
 }
 
@@ -439,37 +431,36 @@ function fallbackConfigTemplatePath(configPath: string): string | null {
     : findConfigTemplatePath(configPath);
 }
 
-export function loadConfig(): FeedConfig {
-  const configPath = getConfigPath();
+function loadConfigWithFallback(options: { warnOnTemplate: boolean }): {
+  config: FeedConfig | null;
+  configPath: string;
+} {
+  const configPath = resolveConfigPath(null);
   try {
-    return readConfigFile(configPath);
+    return { config: readConfigFile(configPath), configPath };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      const templatePath = fallbackConfigTemplatePath(configPath);
-      if (templatePath) {
-        process.stderr.write(
-          `Warning: ${configPath} not found; using ${templatePath}. Copy it to config.json and tailor sources, render, curation, and summary preferences before live capture.\n`,
-        );
-        return readConfigFile(templatePath);
-      }
-      throw new Error(`Missing config: ${configPath}`);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    const templatePath = fallbackConfigTemplatePath(configPath);
+    if (!templatePath) return { config: null, configPath };
+    if (options.warnOnTemplate) {
+      process.stderr.write(
+        `Warning: ${configPath} not found; using ${templatePath}. Copy it to config.json and tailor sources, render, curation, and summary preferences before live capture.\n`,
+      );
     }
-    throw error;
+    return { config: readConfigFile(templatePath), configPath };
   }
 }
 
+export function loadConfig(): FeedConfig {
+  const { config, configPath } = loadConfigWithFallback({
+    warnOnTemplate: true,
+  });
+  if (!config) throw new Error(`Missing config: ${configPath}`);
+  return config;
+}
+
 export function loadOptionalConfig(): FeedConfig | null {
-  const configPath = getConfigPath();
-  try {
-    return readConfigFile(configPath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      const templatePath = fallbackConfigTemplatePath(configPath);
-      if (templatePath) return readConfigFile(templatePath);
-      return null;
-    }
-    throw error;
-  }
+  return loadConfigWithFallback({ warnOnTemplate: false }).config;
 }
 
 function getSources(config: FeedConfig): SourcePreference[] {
@@ -516,28 +507,32 @@ export function getCaptureDefaults(
   };
 }
 
-export function getCaptureBrowserOptions(
+function resolveConfiguredDir(
   config: FeedConfig,
-  sourceName: string,
-): FeedBrowserConfig {
-  return getCaptureDefaults(config, sourceName).browser;
+  key: "save_dir" | "assets_dir",
+  sourceName: string | null,
+  fallbackDir: string,
+): string {
+  if (sourceName) {
+    return getCaptureDefaults(config, sourceName)[key] || fallbackDir;
+  }
+  const configured =
+    getEnabledSources(config)[0]?.capture?.[key] ||
+    getSources(config)[0]?.capture?.[key];
+  return configured
+    ? resolveConfigRelativePath(configured, config)
+    : fallbackDir;
 }
 
 export function getSaveDir(
   config: FeedConfig,
   sourceName: string | null = null,
 ): string {
-  if (sourceName) {
-    return (
-      getCaptureDefaults(config, sourceName).save_dir || defaultSaveDir(config)
-    );
-  }
-
-  return resolveConfigRelativePath(
-    getEnabledSources(config)[0]?.capture?.save_dir ||
-      getSources(config)[0]?.capture?.save_dir ||
-      defaultSaveDir(config),
+  return resolveConfiguredDir(
     config,
+    "save_dir",
+    sourceName,
+    defaultSaveDir(config),
   );
 }
 
@@ -545,23 +540,10 @@ export function getAssetsDir(
   config: FeedConfig,
   sourceName: string | null = null,
 ): string {
-  if (sourceName) {
-    return (
-      getCaptureDefaults(config, sourceName).assets_dir ||
-      defaultAssetsDir(config)
-    );
-  }
-
-  const configuredAssetsDir =
-    getEnabledSources(config)[0]?.capture?.assets_dir ||
-    getSources(config)[0]?.capture?.assets_dir;
-  return configuredAssetsDir
-    ? resolveConfigRelativePath(configuredAssetsDir, config)
-    : defaultAssetsDir(config);
-}
-
-export function getCurationPreferences(
-  config: FeedConfig,
-): CurationPreferences {
-  return config.user_preferences.curation;
+  return resolveConfiguredDir(
+    config,
+    "assets_dir",
+    sourceName,
+    defaultAssetsDir(config),
+  );
 }

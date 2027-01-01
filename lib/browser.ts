@@ -6,6 +6,7 @@ import {
   assertSandboxArgs,
   assertSupportedChromeVersion,
 } from "./chrome-runtime.ts";
+import { toOptionalString } from "./coerce.ts";
 import type {
   BrowserSession,
   FeedBrowserConfig,
@@ -40,16 +41,6 @@ function toStringList(value: string | string[] | null | undefined): string[] {
   );
 }
 
-function pickStringOption(
-  ...values: Array<string | null | undefined>
-): string | null {
-  for (const value of values) {
-    if (value == null || value === "") continue;
-    return String(value);
-  }
-  return null;
-}
-
 function resolveConfigPath(value: string | null | undefined): string | null {
   if (!value) return null;
   const resolved = path.isAbsolute(value)
@@ -61,29 +52,28 @@ function resolveConfigPath(value: string | null | undefined): string | null {
 export function normalizeBrowserOptions(
   options: FeedBrowserConfig = {},
 ): NormalizedBrowserOptions {
-  const cdp = pickStringOption(options.cdp ?? null);
+  const cdp = toOptionalString(options.cdp);
   const args = toStringList(options.args ?? null);
   assertSandboxArgs(args);
   return {
     autoConnect: options.autoConnect !== false && !cdp,
-    session: pickStringOption(options.session ?? null),
-    sessionName: pickStringOption(options.sessionName ?? null),
+    session: toOptionalString(options.session),
+    sessionName: toOptionalString(options.sessionName),
     profile: resolveConfigPath(options.profile ?? null),
     statePath: resolveConfigPath(options.statePath ?? null),
     headed: options.headed === true && !cdp,
     allowFileAccess: options.allowFileAccess === true,
-    colorScheme: pickStringOption(options.colorScheme ?? null),
+    colorScheme: toOptionalString(options.colorScheme),
     executablePath: resolveConfigPath(options.executablePath ?? null),
     cdp,
     args,
   };
 }
 
-export function buildAgentBrowserArgs(
-  options: FeedBrowserConfig = {},
+function formatAgentBrowserArgs(
+  normalized: NormalizedBrowserOptions,
   commandArgs: string[] = [],
 ): string[] {
-  const normalized = normalizeBrowserOptions(options);
   const args: string[] = [];
 
   if (normalized.session) args.push("--session", normalized.session);
@@ -103,6 +93,13 @@ export function buildAgentBrowserArgs(
     args.push("--args", normalized.args.join(","));
 
   return args.concat(commandArgs);
+}
+
+export function buildAgentBrowserArgs(
+  options: FeedBrowserConfig = {},
+  commandArgs: string[] = [],
+): string[] {
+  return formatAgentBrowserArgs(normalizeBrowserOptions(options), commandArgs);
 }
 
 export function getCdpVersionUrls(cdp: string): string[] {
@@ -277,20 +274,20 @@ function runAgentBrowser(
   const probe = assertCdpProbe(endpoint);
   assertSupportedChromeVersion(probe.browser || "unknown");
   return executeAgentBrowser(
-    { ...normalized, autoConnect: false, cdp: probe.cdp },
+    { ...normalized, autoConnect: false, headed: false, cdp: probe.cdp },
     commandArgs,
     commandTimeoutMs,
   );
 }
 
 function executeAgentBrowser(
-  options: FeedBrowserConfig,
+  options: NormalizedBrowserOptions,
   commandArgs: string[],
   timeout: number,
 ): string {
   const output = execFileSync(
     agentBrowserCommand(),
-    buildAgentBrowserArgs(options, commandArgs),
+    formatAgentBrowserArgs(options, commandArgs),
     {
       encoding: "utf8",
       timeout,
