@@ -259,9 +259,6 @@ function buildExtractionScript(limit: number): string {
     limit,
     `
     const TIKTOK_BASE_URL = ${JSON.stringify(TIKTOK_BASE_URL)};
-    const buildTikTokItemsFromUniversalData = ${buildTikTokItemsFromUniversalData.toString()};
-    const findTikTokButtonCount = ${findTikTokButtonCount.toString()};
-    const buildTikTokItemsFromDom = ${buildTikTokItemsFromDom.toString()};
     const universalItems = window.__$UNIVERSAL_DATA$__?.__DEFAULT_SCOPE__?.["webapp.updated-items"] || [];
     const universalItemsOut = buildTikTokItemsFromUniversalData(universalItems, limit);
     const domItems = universalItemsOut.length >= limit ? [] : buildTikTokItemsFromDom(limit);
@@ -282,6 +279,11 @@ function buildExtractionScript(limit: number): string {
       items,
     });
     `,
+    [
+      buildTikTokItemsFromUniversalData,
+      findTikTokButtonCount,
+      buildTikTokItemsFromDom,
+    ],
   );
 }
 

@@ -139,6 +139,30 @@ describe("feed-tools MCP server", () => {
     expect(framedMessage(frame)?.payload).toBe(payload);
   });
 
+  test("uses the earliest header delimiter when LF and CRLF frames share a buffer", () => {
+    const firstPayload = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "ping",
+    });
+    const secondPayload = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "ping",
+    });
+    const input = Buffer.from(
+      `Content-Length: ${Buffer.byteLength(firstPayload, "utf8")}\n\n${firstPayload}` +
+        `Content-Length: ${Buffer.byteLength(secondPayload, "utf8")}\r\n\r\n${secondPayload}`,
+      "utf8",
+    );
+
+    const first = framedMessage(input);
+    expect(first?.payload).toBe(firstPayload);
+    expect(framedMessage(first?.rest ?? Buffer.alloc(0))?.payload).toBe(
+      secondPayload,
+    );
+  });
+
   test("feed_doctor returns documented MCP field names", () => {
     const payload = callMcpTool("feed_doctor", {
       write_config: false,

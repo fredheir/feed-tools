@@ -482,39 +482,43 @@ function dispatchJson(payload: string): void {
   }
 }
 
-export function framedMessage(
-  buffer: Buffer<ArrayBufferLike>,
-): { payload: string; rest: Buffer<ArrayBufferLike> } | null {
+type FrameInspection =
+  | { status: "ready"; payload: string; rest: Buffer<ArrayBufferLike> }
+  | { status: "incomplete" }
+  | { status: "none" };
+
+function inspectFrame(buffer: Buffer<ArrayBufferLike>): FrameInspection {
   const crlfHeaderEnd = buffer.indexOf("\r\n\r\n");
   const lfHeaderEnd = buffer.indexOf("\n\n");
-  const hasCrlf = crlfHeaderEnd >= 0;
-  const headerEnd = hasCrlf ? crlfHeaderEnd : lfHeaderEnd;
-  if (headerEnd < 0) return null;
-  const separatorLength = hasCrlf ? 4 : 2;
+  const useCrlf =
+    crlfHeaderEnd >= 0 && (lfHeaderEnd < 0 || crlfHeaderEnd < lfHeaderEnd);
+  const headerEnd = useCrlf ? crlfHeaderEnd : lfHeaderEnd;
+  if (headerEnd < 0) {
+    return /^content-length:/i.test(buffer.toString("ascii"))
+      ? { status: "incomplete" }
+      : { status: "none" };
+  }
+  const separatorLength = useCrlf ? 4 : 2;
   const header = buffer.subarray(0, headerEnd).toString("ascii");
   const length = contentLengthFromHeader(header);
-  if (length === null) return null;
+  if (length === null) return { status: "none" };
   const bodyStart = headerEnd + separatorLength;
   const bodyEnd = bodyStart + length;
-  if (buffer.length < bodyEnd) return null;
+  if (buffer.length < bodyEnd) return { status: "incomplete" };
   return {
+    status: "ready",
     payload: buffer.subarray(bodyStart, bodyEnd).toString("utf8"),
     rest: buffer.subarray(bodyEnd),
   };
 }
 
-function isIncompleteFrame(buffer: Buffer<ArrayBufferLike>): boolean {
-  const crlfHeaderEnd = buffer.indexOf("\r\n\r\n");
-  const lfHeaderEnd = buffer.indexOf("\n\n");
-  const hasCrlf = crlfHeaderEnd >= 0;
-  const headerEnd = hasCrlf ? crlfHeaderEnd : lfHeaderEnd;
-  if (headerEnd < 0) return /^content-length:/i.test(buffer.toString("ascii"));
-  const separatorLength = hasCrlf ? 4 : 2;
-  const header = buffer.subarray(0, headerEnd).toString("ascii");
-  const length = contentLengthFromHeader(header);
-  return (
-    length !== null && buffer.length < headerEnd + separatorLength + length
-  );
+export function framedMessage(
+  buffer: Buffer<ArrayBufferLike>,
+): { payload: string; rest: Buffer<ArrayBufferLike> } | null {
+  const frame = inspectFrame(buffer);
+  return frame.status === "ready"
+    ? { payload: frame.payload, rest: frame.rest }
+    : null;
 }
 
 async function main(): Promise<void> {
@@ -525,15 +529,15 @@ async function main(): Promise<void> {
       Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8"),
     ]);
     while (buffer.length > 0) {
-      const framed = framedMessage(buffer);
-      if (framed) {
+      const frame = inspectFrame(buffer);
+      if (frame.status === "ready") {
         outputMode = "framed";
-        buffer = framed.rest;
-        dispatchJson(framed.payload);
+        buffer = frame.rest;
+        dispatchJson(frame.payload);
         continue;
       }
 
-      if (isIncompleteFrame(buffer)) return;
+      if (frame.status === "incomplete") return;
 
       const newlineIndex = buffer.indexOf("\n");
       if (newlineIndex < 0) return;

@@ -4,12 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { isUnclassified } from "./allocation.ts";
 import { requireArgValue } from "./cli-args.ts";
-import {
-  loadConfig,
-  getSaveDir,
-  getCurationPreferences,
-  resolveCanonicalSaveDir,
-} from "./config.ts";
+import { loadConfig, getSaveDir, resolveCanonicalSaveDir } from "./config.ts";
 import { getDefaultDocumentPath } from "./document-paths.ts";
 import { exportDocumentsFromDb, loadAllocationFromDb } from "./sqlite-store.ts";
 import { appendCommaList, resolveSelectedSources } from "./source-selection.ts";
@@ -175,7 +170,7 @@ const document = exportDocumentsFromDb(saveDir, {
   excludeCompleted,
 });
 const allocation = loadAllocationFromDb(saveDir, document);
-const curation = getCurationPreferences(config);
+const curation = config.user_preferences.curation;
 const fallbackCategory = curation.fallback_category || "Other";
 const matchedRows = matchers.length
   ? buildMatchedRows(document, allocation, matchers, { fallbackCategory })

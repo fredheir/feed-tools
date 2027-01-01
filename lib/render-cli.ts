@@ -10,7 +10,7 @@ import {
   groupPickedRowsByCategory,
   loadAllocationFromDocument,
 } from "./allocation.ts";
-import { loadConfig, getCurationPreferences } from "./config.ts";
+import { loadConfig } from "./config.ts";
 import { applyMask } from "./mask.ts";
 import { renderDocument } from "./render/html.ts";
 import { createBrowserSession } from "./browser.ts";
@@ -127,7 +127,7 @@ const rawDocument = JSON.parse(fs.readFileSync(inputPath, "utf8")) as unknown;
 assertFeedDocument(rawDocument, "feed-render");
 let document: FeedDocument = rawDocument;
 const config = loadConfig();
-const curation = getCurationPreferences(config);
+const curation = config.user_preferences.curation;
 const allocation = loadAllocationFromDocument(document);
 document = applyMask(document, {
   ...(summary ? { summary } : {}),

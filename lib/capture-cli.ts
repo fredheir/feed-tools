@@ -2,7 +2,6 @@
 import {
   loadConfig,
   getCaptureDefaults,
-  getCaptureBrowserOptions,
   getAssetsDir,
   resolveCanonicalSaveDir,
 } from "./config.ts";
@@ -60,7 +59,7 @@ function parseSourceOptions(
   let limit = defaults.default_limit ?? DEFAULT_CAPTURE_LIMIT;
   let assetsDir = getAssetsDir(config, sourceName);
   let saveDir = defaults.save_dir;
-  let browserOptions = getCaptureBrowserOptions(config, sourceName);
+  let browserOptions = defaults.browser;
   let args = remainingArgs;
 
   if (args[0] && !args[0].startsWith("--")) {

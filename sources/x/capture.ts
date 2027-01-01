@@ -41,20 +41,23 @@ function buildExtractionScript(limit: number): string {
       };
     }
 
-    function getEmbeddedLinks(article) {
+    function isIgnoredLink(href) {
+      return (
+        /^https:\\/\\/x\\.com\\/[^/]+\\/?$/.test(href) ||
+        /\\/analytics$/.test(href) ||
+        /\\/status\\/\\d+\\/(photo|video)\\/\\d+$/.test(href)
+      );
+    }
+
+    function getEmbeddedLinks(article, articleUrl) {
       const links = Array.from(article.querySelectorAll("a[href]"));
-      const articleUrl = getStatusUrl(article);
       const seen = new Set();
       const out = [];
       for (const link of links) {
         const href = link.href || null;
         const text = textOf(link) || null;
         if (!href || href === articleUrl || seen.has(href)) continue;
-        const isProfileLink = /^https:\\/\\/x\\.com\\/[^/]+\\/?$/.test(href);
-        const isAnalytics = /\\/analytics$/.test(href);
-        const isStatusMedia = /\\/status\\/\\d+\\/(photo|video)\\/\\d+$/.test(href);
-        const isQuoted = /\\/status\\/\\d+$/.test(href);
-        if (isProfileLink || isAnalytics || isStatusMedia || isQuoted) continue;
+        if (isIgnoredLink(href) || /\\/status\\/\\d+$/.test(href)) continue;
         const kind = href.startsWith("https://x.com/search?") ? "entity" : "link";
         seen.add(href);
         out.push({ href, text, kind });
@@ -205,10 +208,9 @@ function buildExtractionScript(limit: number): string {
       return out;
     }
 
-    function getPreviewCards(article) {
+    function getPreviewCards(article, articleUrl) {
       const links = Array.from(article.querySelectorAll("a[href]"));
       const roleLinks = Array.from(article.querySelectorAll('[role="link"]'));
-      const articleUrl = getStatusUrl(article);
       const seen = new Set();
       const out = [];
 
@@ -222,11 +224,7 @@ function buildExtractionScript(limit: number): string {
           .map((el) => textOf(el))
           .find((t) => t.startsWith("@")) || null;
 
-        const isProfileLink = /^https:\\/\\/x\\.com\\/[^/]+\\/?$/.test(href);
-        const isAnalytics = /\\/analytics$/.test(href);
-        const isSearch = href.startsWith("https://x.com/search?");
-        const isStatusMedia = /\\/status\\/\\d+\\/(photo|video)\\/\\d+$/.test(href);
-        if (isProfileLink || isAnalytics || isSearch || isStatusMedia) continue;
+        if (isIgnoredLink(href) || href.startsWith("https://x.com/search?")) continue;
 
         if (/\\/status\\/\\d+$/.test(href) && text.length > 20) {
           out.push({
@@ -256,9 +254,8 @@ function buildExtractionScript(limit: number): string {
             });
             seen.add(href);
           }
-        } catch (err) {
+        } catch {
           // Skip malformed URLs from DOM (e.g. relative or invalid href).
-          void err;
         }
       }
 
@@ -316,7 +313,7 @@ function buildExtractionScript(limit: number): string {
       const text = multilineTextOf(article.querySelector('[data-testid="tweetText"]')) || multilineTextOf(article).slice(0, 280);
       const line = findThreadLine(article);
       const stats = getStats(article);
-      const cards = getPreviewCards(article);
+      const cards = getPreviewCards(article, url);
       if (cards.length === 0) {
         const fallbackQuote = getFallbackQuotedPost(article, url);
         if (fallbackQuote) cards.push(fallbackQuote);
@@ -343,7 +340,7 @@ function buildExtractionScript(limit: number): string {
           thread_line_height: line?.height || null,
           thread_line_x: line?.x || null,
         },
-        embedded_links: getEmbeddedLinks(article),
+        embedded_links: getEmbeddedLinks(article, url),
       };
     });
 

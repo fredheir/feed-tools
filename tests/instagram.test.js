@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { source } from "../sources/instagram/capture.ts";
+import { isInstagramProfileUrl, source } from "../sources/instagram/capture.ts";
 import { collectPage } from "../lib/feed-item-collection.ts";
-import { isInstagramProfileUrl } from "../sources/instagram/parse.ts";
 
 describe("Instagram feed selection", () => {
   test("keeps a reel and ignores profile links, lookalike hosts and recommendations", () => {

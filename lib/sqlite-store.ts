@@ -305,9 +305,6 @@ function persistSourceDocument(
         source: item.source || sourceName,
         index: item.index ?? index + 1,
       });
-      if (!itemKey) {
-        throw new Error(`Missing item key for ${sourceName} item ${index + 1}`);
-      }
       const captured = !capturedKeys || capturedKeys.has(itemKey);
       if (!captured && !importHistory) continue;
       const { category } = itemUpsert.get(
