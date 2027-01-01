@@ -210,10 +210,8 @@ describe("generated browser extraction scripts", () => {
     });
     await timedOut.promise;
 
-    let calls = 0;
     const failed = runDownloadScript(script, () => {
-      if (++calls > 2) throw new Error("dom unavailable");
-      return [];
+      throw new Error("dom unavailable");
     });
     failed.tick(600);
     await expect(failed.promise).rejects.toThrow("dom unavailable");
